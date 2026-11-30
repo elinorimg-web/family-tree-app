@@ -5,13 +5,13 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return '';
     }
 
-    const unionMidpoints = new Map();
-
     function getUnionKey(a, b) {
         return [String(a), String(b)].sort().join('__');
     }
 
-    // 1. קווי זוגיות (נישואין = קו מלא, גירושין = קו מקווקו) ושמירת נקודת האמצע של הזוג
+    const unionAnchors = new Map();
+
+    // 1. קווי זוגיות בתוך אותו דור (נשואין = קו מלא, גירושין = קו מקווקו)
     const drawnUnions = new Set();
     (unionsList || []).forEach(u => {
         const p1 = pos[u.partner_1_id];
@@ -23,36 +23,42 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         if (drawnUnions.has(pairKey)) return;
         drawnUnions.add(pairKey);
 
-        const leftCard = p1.x < p2.x ? p1 : p2;
-        const rightCard = p1.x < p2.x ? p2 : p1;
-        const yMid = leftCard.y + cardH / 2;
-        const xStart = leftCard.x + cardW;
-        const xEnd = rightCard.x;
-
         const isDivorced = status === 'divorced';
         const dashAttr = isDivorced ? ' stroke-dasharray="6,5"' : '';
         const strokeColor = isDivorced ? '#dc2626' : '#334155';
         const nodesAttr = u.partner_1_id + ',' + u.partner_2_id;
 
-        if (xEnd >= xStart) {
+        const sameRow = Math.abs(p1.y - p2.y) < 10;
+        const leftCard = p1.x < p2.x ? p1 : p2;
+        const rightCard = p1.x < p2.x ? p2 : p1;
+
+        if (sameRow && rightCard.x >= leftCard.x + cardW) {
+            // בני זוג סמוכים באותה שורה: קו אופקי ביניהם ונקודת מוצא תחתונה לילדים
+            const yMid = leftCard.y + cardH / 2;
+            const xStart = leftCard.x + cardW;
+            const xEnd = rightCard.x;
+            const midX = (xStart + xEnd) / 2;
+
             svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.2"' + dashAttr + ' />';
-            unionMidpoints.set(getUnionKey(u.partner_1_id, u.partner_2_id), {
-                x: (xStart + xEnd) / 2,
-                y: yMid
+            unionAnchors.set(getUnionKey(u.partner_1_id, u.partner_2_id), {
+                x: midX,
+                y: leftCard.y + cardH
             });
         } else {
-            const arcY = Math.min(leftCard.y, rightCard.y) - 12;
+            // בני זוג באותה שורה שאינם סמוכים: גשר עילי נקי מעל הכרטיסים של השורה
             const c1x = leftCard.x + cardW / 2;
             const c2x = rightCard.x + cardW / 2;
-            svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.2"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + arcY + ' L ' + c2x + ' ' + arcY + ' L ' + c2x + ' ' + rightCard.y + '" />';
-            unionMidpoints.set(getUnionKey(u.partner_1_id, u.partner_2_id), {
+            const topY = Math.min(leftCard.y, rightCard.y) - 10;
+
+            svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.2"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + topY + ' L ' + c2x + ' ' + topY + ' L ' + c2x + ' ' + rightCard.y + '" />';
+            unionAnchors.set(getUnionKey(u.partner_1_id, u.partner_2_id), {
                 x: (c1x + c2x) / 2,
-                y: arcY
+                y: Math.max(leftCard.y, rightCard.y) + cardH
             });
         }
     });
 
-    // 2. קיבוץ ילדים לפי קבוצת ההורים שלהם כדי שכל משפחה תקבל נתיב ברור ומחובר
+    // 2. קווי קרבת משפחה (הורים -> ילדים) בתוך הרווח שבין השורות בלבד
     const familyGroups = new Map();
     Object.keys(parentsByChild || {}).forEach(childId => {
         if (!pos[childId]) return;
@@ -71,7 +77,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return ax - bx;
     });
 
-    const laneTrackerByBand = new Map();
+    const laneCountPerGap = new Map();
 
     groupsList.forEach(group => {
         const validChildren = group.childIds
@@ -81,50 +87,52 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         if (validChildren.length === 0) return;
 
         let originX;
-        let originY;
+        let startY;
 
         if (group.parentIds.length >= 2) {
-            const pairUnion = unionMidpoints.get(getUnionKey(group.parentIds[0], group.parentIds[1]));
-            if (pairUnion) {
-                originX = pairUnion.x;
-                originY = pairUnion.y;
+            const pairAnchor = unionAnchors.get(getUnionKey(group.parentIds[0], group.parentIds[1]));
+            const maxBottom = Math.max(...group.parentIds.map(id => pos[id].y + cardH));
+            if (pairAnchor) {
+                originX = pairAnchor.x;
+                startY = maxBottom;
             } else {
                 const xs = group.parentIds.map(id => pos[id].x + cardW / 2);
                 originX = (Math.min(...xs) + Math.max(...xs)) / 2;
-                originY = Math.max(...group.parentIds.map(id => pos[id].y + cardH));
+                startY = maxBottom;
             }
         } else {
             const pid = group.parentIds[0];
             originX = pos[pid].x + cardW / 2;
-            originY = pos[pid].y + cardH;
+            startY = pos[pid].y + cardH;
         }
 
         const minChildTopY = Math.min(...validChildren.map(c => c.topY));
-        const bandKey = Math.round(originY) + '_' + Math.round(minChildTopY);
-        const usedLanes = laneTrackerByBand.get(bandKey) || 0;
-        laneTrackerByBand.set(bandKey, usedLanes + 1);
+        const gapHeight = Math.max(24, minChildTopY - startY);
+        const gapKey = Math.round(startY) + '_' + Math.round(minChildTopY);
+        const laneIndex = laneCountPerGap.get(gapKey) || 0;
+        laneCountPerGap.set(gapKey, laneIndex + 1);
 
-        const availableSpace = Math.max(36, minChildTopY - originY);
-        const laneStep = Math.min(18, Math.max(10, availableSpace / 6));
-        const busY = Math.min(
-            minChildTopY - 12,
-            Math.max(originY + 14, originY + 16 + (usedLanes % 4) * laneStep)
-        );
+        // מסדרון אופקי בתוך הרווח שבין השורות (בין startY ל-minChildTopY)
+        const padTop = Math.min(12, gapHeight * 0.2);
+        const padBottom = Math.min(12, gapHeight * 0.2);
+        const usableSpan = Math.max(8, gapHeight - padTop - padBottom);
+        const laneStep = Math.min(14, usableSpan / 5);
+        const busY = startY + padTop + ((laneIndex % 4) * laneStep);
 
         const allXs = [originX, ...validChildren.map(c => c.centerX)];
         const busMinX = Math.min(...allXs);
         const busMaxX = Math.max(...allXs);
-        const allLinkedNodes = [...group.parentIds, ...validChildren.map(c => c.id)].join(',');
+        const linkedNodes = [...group.parentIds, ...validChildren.map(c => c.id)].join(',');
 
-        // קו יורד מנקודת החיבור של ההורים/זוג אל פס החלוקה האופקי של הילדים
-        svgLines += '<line class="tree-edge" data-nodes="' + allLinkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" />';
+        // אנך מהחלק התחתון של ההורה/זוג אל המסדרון שבין השורות
+        svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + startY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" />';
 
-        // פס אופקי שמחבר את כל הילדים של קבוצת ההורים
+        // קו אופקי של הקרבה המשפחתית בתוך הרווח שבין השורות
         if (busMaxX > busMinX) {
-            svgLines += '<line class="tree-edge" data-nodes="' + allLinkedNodes + '" x1="' + busMinX + '" y1="' + busY + '" x2="' + busMaxX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" />';
+            svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + busMinX + '" y1="' + busY + '" x2="' + busMaxX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" />';
         }
 
-        // קווים יורדים לכל ילד בקבוצה
+        // אנך לכל ילד מהמסדרון שבין השורות אל החלק העליון של הכרטיס שלו
         validChildren.forEach(child => {
             const childNodes = [...group.parentIds, child.id].join(',');
             svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#475569" stroke-width="2.2" />';
