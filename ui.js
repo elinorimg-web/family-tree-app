@@ -64,8 +64,9 @@ function buildPersonCardHTML(p, x, y) {
         else if (p.death_type === 'idf') statusClass = 'idf';
         else statusClass = 'deceased';
     }
+    const genderClass = p.gender === 'female' ? 'female' : (p.gender === 'unknown' ? 'unknown-gender' : 'male');
     const focusRing = p.person_id === focusedPersonId ? 'outline: 3px solid #d97706;' : '';
-    return '<div onmouseenter="highlightConnections(\'' + p.person_id + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + p.person_id + '\')" oncontextmenu="openContextMenu(event, \'' + p.person_id + '\')" class="node-card ' + (p.gender === 'female' ? 'female' : '') + ' ' + statusClass + '" style="left:' + x + 'px; top:' + y + 'px;' + focusRing + '">' +
+    return '<div onmouseenter="highlightConnections(\'' + p.person_id + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + p.person_id + '\')" oncontextmenu="openContextMenu(event, \'' + p.person_id + '\')" class="node-card ' + genderClass + ' ' + statusClass + '" style="left:' + x + 'px; top:' + y + 'px;' + focusRing + '">' +
         '<div class="node-name">' + formatFullName(p) + '</div></div>';
 }
 
