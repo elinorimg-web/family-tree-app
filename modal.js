@@ -1,71 +1,132 @@
+let modalTargetPersonId = null;
+
 function formatFullName(p) {
-    let lastNames = '';
-    if (p.maiden_name && p.last_name) lastNames = p.maiden_name + ' - ' + p.last_name;
-    else if (p.maiden_name) lastNames = p.maiden_name;
-    else if (p.last_name) lastNames = p.last_name;
-    return [lastNames, p.first_name].filter(Boolean).join(' ').trim();
+    if (!p) return '';
+    const parts = [p.first_name, p.last_name].filter(Boolean);
+    const full = parts.join(' ').trim();
+    if (p.maiden_name) {
+        return full + ' (' + p.maiden_name + ')';
+    }
+    return full;
 }
 
 function showPersonDetails(personId) {
     const p = currentPeopleMap[personId];
     if (!p) return;
 
-    const isDeceased = p.is_living === false;
-    let statusText = 'בחיים';
-    if (isDeceased) {
-        if (p.death_type === 'holocaust') statusText = 'נספה בשואה (הי״ד)';
-        else if (p.death_type === 'idf') statusText = 'חלל צה״ל (ז״ל)';
-        else statusText = 'נפטר/ה (ז״ל)';
-    }
-
-    const genderLabels = { male: 'זכר', female: 'נקבה', unknown: 'לא ידוע' };
+    modalTargetPersonId = personId;
     document.getElementById('bioTitle').textContent = formatFullName(p);
 
-    const allGens = Object.values(lastComputedGen);
-    const maxExistingGen = allGens.length > 0 ? Math.max(...allGens) : 0;
-    const maxOption = Math.max(maxExistingGen + 5, 10);
+    const lines = [];
+    if (p.gender === 'male') lines.push('מין: זכר');
+    else if (p.gender === 'female') lines.push('מין: נקבה');
+    else lines.push('מין: לא ידוע');
 
-    const curManual = (p.manual_gen !== null && p.manual_gen !== undefined) ? String(p.manual_gen) : '';
-    let genOptions = '<option value=""' + (curManual === '' ? ' selected' : '') + '>אוטומטי</option>';
-    for (let i = 0; i <= maxOption; i++) {
-        genOptions += '<option value="' + i + '"' + (curManual === String(i) ? ' selected' : '') + '>דור ' + (i + 1) + '</option>';
+    if (p.occupation) lines.push('עיסוק: ' + p.occupation);
+    if (p.birth_date_approx) lines.push('לידה: ' + p.birth_date_approx);
+    if (p.birth_place) lines.push('מקום לידה: ' + p.birth_place);
+
+    if (p.is_living === false) {
+        let deathLabel = 'נפטר/ה';
+        if (p.death_type === 'holocaust') deathLabel = 'נספה בשואה הי״ד';
+        else if (p.death_type === 'idf') deathLabel = 'חלל צה״ל ז״ל';
+        lines.push('סטטוס: ' + deathLabel);
+        if (p.death_date_approx) lines.push('פטירה: ' + p.death_date_approx);
+        if (p.burial_place) lines.push('מקום קבורה: ' + p.burial_place);
+    } else {
+        lines.push('סטטוס: בחיים');
     }
 
-    let html = '<div class="detail-line"><strong>מגדר:</strong> ' + (genderLabels[p.gender] || 'לא ידוע') + '</div>';
-    if (p.occupation) html += '<div class="detail-line"><strong>עיסוק:</strong> ' + p.occupation + '</div>';
-    if (p.birth_date_approx || p.birth_place) {
-        html += '<div class="detail-line"><strong>לידה:</strong> ' + [p.birth_date_approx, p.birth_place].filter(Boolean).join(', ') + '</div>';
-    }
-    if (isDeceased) {
-        html += '<div class="detail-line"><strong>פטירה:</strong> ' + statusText + (p.death_date_approx ? ' (' + p.death_date_approx + ')' : '') + '</div>';
-        if (p.burial_place) {
-            html += '<div class="detail-line"><strong>מקום קבורה:</strong> ' + p.burial_place + '</div>';
-        }
-    }
+    if (p.link_1) lines.push('קישור 1: ' + p.link_1);
+    if (p.link_2) lines.push('קישור 2: ' + p.link_2);
+    if (p.notes) lines.push('\nהערות וסיפור חיים:\n' + p.notes);
 
-    html += '<div class="detail-line" style="margin-top:10px; background:#eff6ff; padding:8px; border-radius:6px;">' +
-        '<strong>📍 מיקום שורת דור בתרשים:</strong> ' +
-        '<select onchange="setDirectGeneration(\'' + p.person_id + '\', this.value)" style="padding:4px 8px; margin-right:6px;">' + genOptions + '</select>' +
-    '</div>';
+    document.getElementById('bioContent').textContent = lines.join('\n');
 
-    if (p.link_1 || p.link_2) {
-        html += '<div class="detail-line" style="margin-top:10px;">';
-        if (p.link_1) html += '<a href="' + p.link_1 + '" target="_blank" class="ext-link">🔗 קישור 1</a>';
-        if (p.link_2) html += '<a href="' + p.link_2 + '" target="_blank" class="ext-link">🔗 קישור 2</a>';
-        html += '</div>';
-    }
-    if (p.notes) {
-        html += '<div style="margin-top:12px;"><strong>📖 סיפור חיים והערות:</strong>' +
-            '<div style="margin-top:6px; white-space:pre-wrap; background:#ffffff; padding:10px; border-radius:6px; border:1px solid #cbd5e1;">' + p.notes + '</div></div>';
+    const editBtn = document.getElementById('btnEditFromBio');
+    if (editBtn) {
+        editBtn.onclick = function () {
+            document.getElementById('bioModal').style.display = 'none';
+            if (typeof startEditPerson === 'function') {
+                startEditPerson(personId);
+            }
+        };
     }
 
-    html += '<div style="margin-top:16px; padding-top:12px; border-top:1px solid #cbd5e1; display:flex; gap:10px;">' +
-        '<button type="button" onclick="document.getElementById(\'bioModal\').style.display=\'none\'; startEditPerson(\'' + p.person_id + '\');" style="background:#475569;">✏️ ערוך פרטים</button>' +
-        '<button type="button" onclick="document.getElementById(\'bioModal\').style.display=\'none\'; deletePerson(\'' + p.person_id + '\');" style="background:#dc2626;">🗑️ מחק אדם</button>' +
-    '</div>';
-
-    const contentEl = document.getElementById('bioContent');
-    contentEl.style.whiteSpace = 'normal';
-    contentEl.innerHTML = html;
     document.getElementById('bioModal').style.display = 'flex';
+}
+
+function openDisconnectModal() {
+    const personId = contextTargetPersonId;
+    const p = currentPeopleMap[personId];
+    if (!p) return;
+
+    const modal = document.getElementById('disconnectModal');
+    const titleEl = document.getElementById('discTitle');
+    const listEl = document.getElementById('discList');
+    if (!modal || !titleEl || !listEl) return;
+
+    titleEl.textContent = 'ניתוק קשרים עבור: ' + formatFullName(p);
+    listEl.innerHTML = '';
+
+    const items = [];
+
+    currentRelationships.forEach(r => {
+        if (r.child_id === personId && currentPeopleMap[r.parent_id]) {
+            items.push({
+                label: 'הורה: ' + formatFullName(currentPeopleMap[r.parent_id]),
+                onDisconnect: async () => {
+                    await fetch('/api/trees/' + currentTreeId + '/relationships/' + r.relationship_id, { method: 'DELETE' });
+                }
+            });
+        } else if (r.parent_id === personId && currentPeopleMap[r.child_id]) {
+            items.push({
+                label: 'ילד/ה: ' + formatFullName(currentPeopleMap[r.child_id]),
+                onDisconnect: async () => {
+                    await fetch('/api/trees/' + currentTreeId + '/relationships/' + r.relationship_id, { method: 'DELETE' });
+                }
+            });
+        }
+    });
+
+    currentUnions.forEach(u => {
+        const otherId = u.partner_1_id === personId ? u.partner_2_id : (u.partner_2_id === personId ? u.partner_1_id : null);
+        if (otherId && currentPeopleMap[otherId]) {
+            const statusText = u.union_status === 'divorced' ? 'גרוש/ה' : 'בן/בת זוג';
+            items.push({
+                label: statusText + ': ' + formatFullName(currentPeopleMap[otherId]),
+                onDisconnect: async () => {
+                    await fetch('/api/trees/' + currentTreeId + '/unions/' + u.union_id, { method: 'DELETE' });
+                }
+            });
+        }
+    });
+
+    if (items.length === 0) {
+        listEl.innerHTML = '<p style="color:#64748b;">אין קשרים פעילים לניתוק עבור אדם זה.</p>';
+    } else {
+        items.forEach(item => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:8px; border-bottom:1px solid #e2e8f0; gap:10px;';
+
+            const span = document.createElement('span');
+            span.textContent = item.label;
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = 'נתק';
+            btn.style.background = '#dc2626';
+            btn.onclick = async () => {
+                await item.onDisconnect();
+                modal.style.display = 'none';
+                loadTreeData();
+            };
+
+            row.appendChild(span);
+            row.appendChild(btn);
+            listEl.appendChild(row);
+        });
+    }
+
+    modal.style.display = 'flex';
 }
