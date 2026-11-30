@@ -81,7 +81,7 @@
             font-weight: 600;
         }
 
-        .tree-canvas.pan-armed {
+        .tree-canvas.pan-ready {
             cursor: grab;
         }
 
@@ -306,15 +306,35 @@
     }
 
     const canvas = document.querySelector('.tree-canvas');
-    if (canvas) {
-        const LONG_PRESS_MS = 220;
+    const diagram = document.getElementById('treeDiagram');
+    if (canvas && diagram) {
+        const LONG_PRESS_MS = 200;
         let holdTimer = null;
         let isPanning = false;
         let didPan = false;
-        let startX = 0;
-        let startY = 0;
-        let startScrollLeft = 0;
-        let startScrollTop = 0;
+        let pointerDownX = 0;
+        let pointerDownY = 0;
+        let dragOriginX = 0;
+        let dragOriginY = 0;
+        let offsetX = 0;
+        let offsetY = 0;
+
+        function applyDiagramTransform() {
+            diagram.style.transform = `translate3d(${Math.round(offsetX)}px, ${Math.round(offsetY)}px, 0)`;
+        }
+
+        function resetDiagramPan() {
+            offsetX = 0;
+            offsetY = 0;
+            applyDiagramTransform();
+        }
+
+        window.resetTreeDiagramPan = resetDiagramPan;
+
+        const treeSelectEl = document.getElementById('treeSelect');
+        if (treeSelectEl) {
+            treeSelectEl.addEventListener('change', resetDiagramPan);
+        }
 
         function clearHoldTimer() {
             if (holdTimer !== null) {
@@ -328,28 +348,27 @@
 
             didPan = false;
             isPanning = false;
-            startX = e.clientX;
-            startY = e.clientY;
-            startScrollLeft = canvas.scrollLeft;
-            startScrollTop = canvas.scrollTop;
+            pointerDownX = e.clientX;
+            pointerDownY = e.clientY;
 
             clearHoldTimer();
             holdTimer = setTimeout(function () {
                 isPanning = true;
                 didPan = true;
+                dragOriginX = e.clientX - offsetX;
+                dragOriginY = e.clientY - offsetY;
                 canvas.classList.add('pan-active');
             }, LONG_PRESS_MS);
         });
 
         window.addEventListener('mousemove', function (e) {
             if (!isPanning) return;
-            const dx = e.clientX - startX;
-            const dy = e.clientY - startY;
-            canvas.scrollLeft = startScrollLeft - dx;
-            canvas.scrollTop = startScrollTop - dy;
+            offsetX = e.clientX - dragOriginX;
+            offsetY = e.clientY - dragOriginY;
+            applyDiagramTransform();
         });
 
-        function stopPanning() {
+        function finishMouseHold() {
             clearHoldTimer();
             if (isPanning) {
                 isPanning = false;
@@ -360,11 +379,12 @@
             }
         }
 
-        window.addEventListener('mouseup', stopPanning);
-        window.addEventListener('blur', stopPanning);
+        window.addEventListener('mouseup', finishMouseHold);
+        window.addEventListener('blur', finishMouseHold);
 
         canvas.addEventListener('click', function (e) {
-            if (didPan) {
+            const movedDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+            if (didPan || movedDist > 6) {
                 e.preventDefault();
                 e.stopPropagation();
                 didPan = false;
@@ -523,4 +543,18 @@
     if (openBtn) openBtn.addEventListener('click', openTreesSummaryModal);
 
     const addSurnameBtn = document.getElementById('btnAddCustomSurname');
-    if (addSurnameBtn) addSurnameBtn.addEventListener('
+    if (addSurnameBtn) addSurnameBtn.addEventListener('click', addCustomSurnameFromInput);
+
+    const surnameInput = document.getElementById('customSurnameInput');
+    if (surnameInput) {
+        surnameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addCustomSurnameFromInput();
+            }
+        });
+    }
+})();
+</script>
+</body>
+</html>
