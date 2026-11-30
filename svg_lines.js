@@ -1,9 +1,13 @@
 function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChild) {
     let svgLines = '';
 
+    if (!pos || typeof pos !== 'object') {
+        return '';
+    }
+
     // 1. קווי זוגיות (נישואין = קו מלא, גירושין = קו מקווקו) באותו דור
     const drawnUnions = new Set();
-    unionsList.forEach(u => {
+    (unionsList || []).forEach(u => {
         const p1 = pos[u.partner_1_id];
         const p2 = pos[u.partner_2_id];
         if (!p1 || !p2) return;
@@ -26,7 +30,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         if (xEnd >= xStart) {
             svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.2"' + dashAttr + ' />';
         } else {
-            // אם בני הזוג מרוחקים ולא סמוכים - קו מעל הכרטיסים כדי לא לחצות כרטיסים באמצע
             const arcY = Math.min(leftCard.y, rightCard.y) - 12;
             const c1x = leftCard.x + cardW / 2;
             const c2x = rightCard.x + cardW / 2;
@@ -36,7 +39,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
 
     // 2. קיבוץ ילדים לפי קבוצת ההורים שלהם כדי שכל משפחה תקבל נתיב אופקי נפרד
     const familyGroups = new Map();
-    Object.keys(parentsByChild).forEach(childId => {
+    Object.keys(parentsByChild || {}).forEach(childId => {
         if (!pos[childId]) return;
         const pIds = (parentsByChild[childId] || []).filter(pid => pos[pid]).sort();
         if (pIds.length === 0) return;
@@ -47,7 +50,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         familyGroups.get(famKey).childIds.push(childId);
     });
 
-    // מיון קבוצות המשפחה לפי מיקום X כדי לתת להן מרווחי גובה מדורגים (lanes) בין הדורות
     const groupsList = Array.from(familyGroups.values()).sort((a, b) => {
         const ax = Math.min(...a.parentIds.map(id => pos[id].x));
         const bx = Math.min(...b.parentIds.map(id => pos[id].x));
@@ -86,20 +88,17 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const busMaxX = Math.max(...allXs);
         const allLinkedNodes = [...group.parentIds, ...validChildren.map(c => c.id)].join(',');
 
-        // קו יורד מההורה/זוג אל פס החלוקה האופקי
         svgLines += '<line class="tree-edge" data-nodes="' + allLinkedNodes + '" x1="' + parentOriginX + '" y1="' + parentBottomY + '" x2="' + parentOriginX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" />';
 
-        // קו אופקי שמחבר את הצאצאים של אותה קבוצת הורים
         if (busMaxX > busMinX) {
             svgLines += '<line class="tree-edge" data-nodes="' + allLinkedNodes + '" x1="' + busMinX + '" y1="' + busY + '" x2="' + busMaxX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" />';
         }
 
-        // קווים יורדים לכל ילד בקבוצה
         validChildren.forEach(child => {
             const childNodes = [...group.parentIds, child.id].join(',');
             svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#475569" stroke-width="2.2" />';
         });
     });
 
-    return '<svg class="tree-svg" width="' + maxW + '" height="' + totalH + '" viewBox="0 0 ' + maxW + ' ' + totalH + '">' + svgLines + '</svg>';
+    return '<svg xmlns="http://www.w3.org/2000/svg" class="tree-svg" width="' + maxW + '" height="' + totalH + '" viewBox="0 0 ' + maxW + ' ' + totalH + '" style="position:absolute; top:0; left:0; z-index:1; pointer-events:none; overflow:visible;">' + svgLines + '</svg>';
 }
