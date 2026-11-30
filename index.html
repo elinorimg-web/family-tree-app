@@ -43,14 +43,54 @@
         #contextMenu.popup-menu .ctx-item:hover {
             filter: brightness(0.96);
         }
+
+        .summary-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+            font-size: 14px;
+        }
+
+        .summary-table th,
+        .summary-table td {
+            border: 1px solid #e2e8f0;
+            padding: 8px 10px;
+            text-align: right;
+        }
+
+        .summary-table th {
+            background: #f1f5f9;
+            color: #1e293b;
+            font-weight: 700;
+        }
+
+        .surname-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .surname-chip {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            color: #1e3a8a;
+            padding: 5px 10px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+        }
     </style>
 </head>
 <body>
 <div class="container">
     <h1 class="no-print">🌳 ניהול אילנות יוחסין (ללא הגבלה)</h1>
     <div class="box no-print">
-        <h2>1. בחירה או יצירת אילן חדש</h2>
-        <div style="display: flex; gap: 10px; align-items: center;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <h2 style="margin: 0;">1. בחירה או יצירת אילן חדש</h2>
+            <button id="btnOpenSummaryModal" type="button" style="background: #0f766e;">📊 סיכום אילנות ושמות משפחה</button>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center; margin-top: 10px;">
             <select id="treeSelect" style="flex: 1; font-weight: bold;">
                 <option value="">-- בחרי אילן קיים --</option>
             </select>
@@ -149,6 +189,28 @@
     <div class="ctx-item" style="color:#dc2626; background:#fef2f2;" onclick="openDisconnectModal()">✂️ נתק קשרים (זוגיות / הורים)</div>
 </div>
 
+<div id="treesSummaryModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
+    <div class="modal-box" style="max-width: 720px; width: 92%;">
+        <h3 style="margin-top:0; color:#0f766e;">📊 סיכום אילנות ורשימת שמות משפחה</h3>
+
+        <div id="treesSummaryStats" style="font-size:14px; font-weight:700; color:#1e293b; margin-bottom:10px;"></div>
+        <div id="treesCountContainer" style="max-height: 220px; overflow-y: auto; margin-bottom: 18px;"></div>
+
+        <hr style="border:0; border-top:1px solid #e2e8f0; margin: 14px 0;">
+
+        <h4 style="margin: 0 0 6px 0; color:#1e293b;">🏷️ רשימת שמות משפחה שהוקמו באילנות (ללא סימני שאלה ?)</h4>
+        <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <input type="text" id="customSurnameInput" placeholder="הוספת שם משפחה נוסף לרשימה (ללא ?)" style="flex:1;">
+            <button id="btnAddCustomSurname" type="button" style="background:#1a56db;">+ הוסף לרשימה</button>
+        </div>
+        <div id="surnamesListContainer" class="surname-chips"></div>
+
+        <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+            <button type="button" onclick="document.getElementById('treesSummaryModal').style.display='none'" style="background:#64748b;">סגור</button>
+        </div>
+    </div>
+</div>
+
 <div id="bioModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
     <div class="modal-box">
         <h3 id="bioTitle" style="margin-top:0; color:#1a56db;"></h3>
@@ -172,6 +234,7 @@
 <script src="gen_actions.js"></script>
 <script src="relations.js"></script>
 <script src="app.js"></script>
+<script src="trees_summary.js"></script>
 <script>
 (function () {
     const ctxMenu = document.getElementById('contextMenu');
