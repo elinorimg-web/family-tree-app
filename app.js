@@ -10,7 +10,11 @@ document.addEventListener('click', () => { document.getElementById('contextMenu'
 
 document.getElementById('isDeceased').addEventListener('change', function() {
     document.getElementById('deathFieldContainer').style.display = this.checked ? 'block' : 'none';
-    if (!this.checked) { document.getElementById('deathApprox').value = ''; document.getElementById('deathType').value = 'regular'; }
+    if (!this.checked) {
+        document.getElementById('deathApprox').value = '';
+        document.getElementById('burialPlace').value = '';
+        document.getElementById('deathType').value = 'regular';
+    }
 });
 
 function renderCurrentTree() {
@@ -68,6 +72,7 @@ function startEditPerson(personId) {
     document.getElementById('deathFieldContainer').style.display = isDeceased ? 'block' : 'none';
     document.getElementById('deathType').value = p.death_type || 'regular';
     document.getElementById('deathApprox').value = p.death_date_approx || '';
+    document.getElementById('burialPlace').value = p.burial_place || '';
     document.getElementById('link1').value = p.link_1 || '';
     document.getElementById('link2').value = p.link_2 || '';
     document.getElementById('personNotes').value = p.notes || '';
@@ -81,7 +86,7 @@ function startEditPerson(personId) {
 function cancelEdit() {
     editingPersonId = null; pendingRelation = null;
     document.getElementById('existingPersonBox').style.display = 'none';
-    ['firstName','lastName','maidenName','occupation','birthApprox','birthPlace','link1','link2','deathApprox','personNotes'].forEach(id => document.getElementById(id).value = '');
+    ['firstName','lastName','maidenName','occupation','birthApprox','birthPlace','link1','link2','deathApprox','burialPlace','personNotes'].forEach(id => document.getElementById(id).value = '');
     document.getElementById('isDeceased').checked = false;
     document.getElementById('deathType').value = 'regular';
     document.getElementById('deathFieldContainer').style.display = 'none';
@@ -114,36 +119,4 @@ async function loadTreeData() {
     const res = await fetch('/api/trees/' + currentTreeId + '/full');
     const data = await res.json();
     currentPeopleMap = {};
-    currentRelationships = data.relationships;
-    currentUnions = data.unions || [];
-    data.people.forEach(p => { currentPeopleMap[p.person_id] = p; });
-    renderCurrentTree();
-}
-
-async function savePerson() {
-    const isDeceased = document.getElementById('isDeceased').checked;
-    const body = {
-        first_name: document.getElementById('firstName').value, last_name: document.getElementById('lastName').value,
-        maiden_name: document.getElementById('maidenName').value, gender: document.getElementById('gender').value,
-        occupation: document.getElementById('occupation').value, birth_date_approx: document.getElementById('birthApprox').value,
-        birth_place: document.getElementById('birthPlace').value, is_living: !isDeceased,
-        death_type: isDeceased ? document.getElementById('deathType').value : 'regular',
-        death_date_approx: isDeceased ? document.getElementById('deathApprox').value : null,
-        link_1: document.getElementById('link1').value, link_2: document.getElementById('link2').value,
-        notes: document.getElementById('personNotes').value
-    };
-    if (!body.first_name) return alert('חובה להזין שם פרטי');
-    const url = editingPersonId ? '/api/individuals/' + editingPersonId : '/api/trees/' + currentTreeId + '/individuals';
-    const res = await fetch(url, { method: editingPersonId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const savedPerson = await res.json();
-    if (pendingRelation && savedPerson.person_id) await applyRelationBetween(pendingRelation.type, pendingRelation.targetId, savedPerson.person_id);
-    cancelEdit(); loadTreeData();
-}
-
-document.getElementById('treeSelect').addEventListener('change', () => { cancelEdit(); loadTreeData(); });
-document.getElementById('btnCreateTree').addEventListener('click', createTree);
-document.getElementById('btnDeleteTree').addEventListener('click', deleteCurrentTree);
-document.getElementById('btnAddPerson').addEventListener('click', savePerson);
-document.getElementById('btnLinkExisting').addEventListener('click', linkExistingPerson);
-document.getElementById('btnCancelEdit').addEventListener('click', cancelEdit);
-loadTrees();
+    currentRelationships
