@@ -38,6 +38,9 @@ function showPersonDetails(personId) {
     }
     if (isDeceased) {
         html += '<div class="detail-line"><strong>פטירה:</strong> ' + statusText + (p.death_date_approx ? ' (' + p.death_date_approx + ')' : '') + '</div>';
+        if (p.burial_place) {
+            html += '<div class="detail-line"><strong>מקום קבורה:</strong> ' + p.burial_place + '</div>';
+        }
     }
 
     html += '<div class="detail-line" style="margin-top:10px; background:#eff6ff; padding:8px; border-radius:6px;">' +
