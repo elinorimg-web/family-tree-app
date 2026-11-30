@@ -175,7 +175,7 @@
                     <button type="button" onclick="window.print()" style="background:#0f766e;">🖨️ הדפס / שמור כ-PDF</button>
                 </div>
             </div>
-            <div style="font-size:12px; color:#64748b; margin-bottom:8px;" class="no-print">💡 טיפ: לחצה לחיצה ארוכה על קליק שמאלי וגררי להזזת האילן, לחיצה רגילה על אדם להצגת פרטיו, או קליק ימני להזזת דור והוספת קרובים.</div>
+            <div style="font-size:12px; color:#64748b; margin-bottom:8px;" class="no-print">💡 טיפ: לחצה לחיצה ארוכה על קליק שמאלי וגררי להזזת האילן, לחיצה רגילה על אדם להצגת פרטיו ולעריכה, או קליק ימני להזזת דור והוספת קרובים.</div>
             <div class="tree-canvas"><div id="treeDiagram" class="tree"></div></div>
         </div>
     </div>
@@ -225,7 +225,10 @@
     <div class="modal-box">
         <h3 id="bioTitle" style="margin-top:0; color:#1a56db;"></h3>
         <div id="bioContent" style="white-space:pre-wrap; line-height:1.6; color:#1e293b; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;"></div>
-        <button type="button" onclick="document.getElementById('bioModal').style.display='none'" style="margin-top:15px;">סגור</button>
+        <div id="bioActions" style="display:flex; gap:10px; justify-content:flex-end; margin-top:15px;">
+            <button type="button" id="btnEditFromBio" style="background:#059669;">✏️ ערוך פרטים</button>
+            <button type="button" onclick="document.getElementById('bioModal').style.display='none'" style="background:#64748b;">סגור</button>
+        </div>
     </div>
 </div>
 
@@ -312,8 +315,6 @@
         let holdTimer = null;
         let isPanning = false;
         let didPan = false;
-        let pointerDownX = 0;
-        let pointerDownY = 0;
         let dragOriginX = 0;
         let dragOriginY = 0;
         let offsetX = 0;
@@ -348,8 +349,6 @@
 
             didPan = false;
             isPanning = false;
-            pointerDownX = e.clientX;
-            pointerDownY = e.clientY;
 
             clearHoldTimer();
             holdTimer = setTimeout(function () {
@@ -383,8 +382,7 @@
         window.addEventListener('blur', finishMouseHold);
 
         canvas.addEventListener('click', function (e) {
-            const movedDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-            if (didPan || movedDist > 6) {
+            if (didPan) {
                 e.preventDefault();
                 e.stopPropagation();
                 didPan = false;
