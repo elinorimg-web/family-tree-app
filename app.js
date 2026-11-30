@@ -8,6 +8,13 @@ let currentUnions = [];
 let contextTargetPersonId = null;
 let pendingRelation = null;
 
+function syncEditingControls() {
+    const deleteEditBtn = document.getElementById('btnDeleteEditingPerson');
+    if (deleteEditBtn) {
+        deleteEditBtn.style.display = editingPersonId ? 'inline-block' : 'none';
+    }
+}
+
 document.addEventListener('click', () => {
     const ctx = document.getElementById('contextMenu');
     if (ctx) ctx.style.display = 'none';
@@ -98,6 +105,24 @@ async function deleteCurrentTree() {
     await loadTrees();
 }
 
+function resetFormFieldsOnly() {
+    editingPersonId = null;
+    document.getElementById('existingPersonBox').style.display = 'none';
+    ['firstName','lastName','maidenName','occupation','birthApprox','birthPlace','link1','link2','deathApprox','burialPlace','personNotes'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    document.getElementById('gender').value = 'male';
+    document.getElementById('isDeceased').checked = false;
+    document.getElementById('deathType').value = 'regular';
+    document.getElementById('deathFieldContainer').style.display = 'none';
+    document.getElementById('formTitle').textContent = '2. הוספת אדם לאילן';
+    document.getElementById('btnAddPerson').textContent = '+ הוסף אדם לאילן';
+    document.getElementById('btnAddPerson').style.background = '#1a56db';
+    document.getElementById('btnCancelEdit').style.display = 'none';
+    syncEditingControls();
+}
+
 function startEditPerson(personId) {
     const p = currentPeopleMap[personId];
     if (!p) return;
@@ -123,24 +148,13 @@ function startEditPerson(personId) {
     document.getElementById('btnAddPerson').textContent = '💾 שמור שינויים';
     document.getElementById('btnAddPerson').style.background = '#059669';
     document.getElementById('btnCancelEdit').style.display = 'inline-block';
+    syncEditingControls();
     document.getElementById('personFormBox').scrollIntoView({ behavior: 'smooth' });
 }
 
 function cancelEdit() {
-    editingPersonId = null;
     pendingRelation = null;
-    document.getElementById('existingPersonBox').style.display = 'none';
-    ['firstName','lastName','maidenName','occupation','birthApprox','birthPlace','link1','link2','deathApprox','burialPlace','personNotes'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    document.getElementById('isDeceased').checked = false;
-    document.getElementById('deathType').value = 'regular';
-    document.getElementById('deathFieldContainer').style.display = 'none';
-    document.getElementById('formTitle').textContent = '2. הוספת אדם לאילן';
-    document.getElementById('btnAddPerson').textContent = '+ הוסף אדם לאילן';
-    document.getElementById('btnAddPerson').style.background = '#1a56db';
-    document.getElementById('btnCancelEdit').style.display = 'none';
+    resetFormFieldsOnly();
 }
 
 async function deletePerson(personId) {
@@ -192,6 +206,9 @@ async function loadTreeData() {
 }
 
 async function savePerson() {
+    const activeRelation = pendingRelation ? { ...pendingRelation } : null;
+    const activeEditId = editingPersonId;
+
     const isDeceased = document.getElementById('isDeceased').checked;
     const body = {
         first_name: document.getElementById('firstName').value,
@@ -209,22 +226,35 @@ async function savePerson() {
         link_2: document.getElementById('link2').value,
         notes: document.getElementById('personNotes').value
     };
+
     if (!body.first_name) return alert('חובה להזין שם פרטי');
-    const url = editingPersonId ? '/api/individuals/' + editingPersonId : '/api/trees/' + currentTreeId + '/individuals';
+
+    const url = activeEditId
+        ? '/api/individuals/' + activeEditId
+        : '/api/trees/' + currentTreeId + '/individuals';
+
     const res = await fetch(url, {
-        method: editingPersonId ? 'PUT' : 'POST',
+        method: activeEditId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
-    const savedPerson = await res.json();
+
+    const savedData = await res.json().catch(() => ({}));
     if (!res.ok) {
-        return alert('שגיאה בשמירת האדם: ' + (savedPerson.error || res.status));
+        return alert('שגיאה בשמירת האדם: ' + (savedData.error || res.status));
     }
-    if (pendingRelation && savedPerson.person_id) {
-        await applyRelationBetween(pendingRelation.type, pendingRelation.targetId, savedPerson.person_id);
+
+    const savedPerson = savedData.person || savedData.individual || savedData;
+    const newPersonId = savedPerson.person_id || savedPerson.id || activeEditId;
+
+    if (activeRelation && newPersonId) {
+        if (typeof applyRelationBetween === 'function') {
+            await applyRelationBetween(activeRelation.type, activeRelation.targetId, newPersonId);
+        }
     }
+
     cancelEdit();
-    loadTreeData();
+    await loadTreeData();
 }
 
 document.getElementById('treeSelect').addEventListener('change', () => { cancelEdit(); loadTreeData(); });
@@ -233,4 +263,5 @@ document.getElementById('btnDeleteTree').addEventListener('click', deleteCurrent
 document.getElementById('btnAddPerson').addEventListener('click', savePerson);
 document.getElementById('btnLinkExisting').addEventListener('click', linkExistingPerson);
 document.getElementById('btnCancelEdit').addEventListener('click', cancelEdit);
+syncEditingControls();
 loadTrees();
