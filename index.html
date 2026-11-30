@@ -185,7 +185,7 @@
     <div class="ctx-item" onclick="startRelativeAdd('sister')">👧 הוסף/חבר אחות</div>
     <div class="ctx-item" onclick="startRelativeAdd('son')">👶 הוסף/חבר בן</div>
     <div class="ctx-item" onclick="startRelativeAdd('daughter')">👧 הוסף/חבר בת</div>
-    <div class="ctx-item" onclick="startRelativeAdd('child')">👶 הוסף צאצא (מין לא ידוע)</div>
+    <div class="ctx-item" onclick="startRelativeAdd('child')">👶 הוסף/חבר צאצא (מין לא ידוע)</div>
     <div class="ctx-item" style="color:#dc2626; background:#fef2f2;" onclick="openDisconnectModal()">✂️ נתק קשרים (זוגיות / הורים)</div>
 </div>
 
@@ -234,67 +234,229 @@
 <script src="gen_actions.js"></script>
 <script src="relations.js"></script>
 <script src="app.js"></script>
-<script src="trees_summary.js"></script>
 <script>
 (function () {
     const ctxMenu = document.getElementById('contextMenu');
-    if (!ctxMenu) return;
+    if (ctxMenu) {
+        function positionPopupMenu(clientX, clientY) {
+            const margin = 12;
+            ctxMenu.classList.add('popup-menu');
+            ctxMenu.style.display = 'block';
+            ctxMenu.style.visibility = 'hidden';
 
-    function positionPopupMenu(clientX, clientY) {
-        const margin = 12;
-        ctxMenu.classList.add('popup-menu');
-        ctxMenu.style.display = 'block';
-        ctxMenu.style.visibility = 'hidden';
+            const rect = ctxMenu.getBoundingClientRect();
+            let left = clientX;
+            let top = clientY;
 
-        const rect = ctxMenu.getBoundingClientRect();
-        let left = clientX;
-        let top = clientY;
+            if (left + rect.width > window.innerWidth - margin) {
+                left = clientX - rect.width;
+            }
+            if (left < margin) {
+                left = margin;
+            }
+            if (left + rect.width > window.innerWidth - margin) {
+                left = Math.max(margin, window.innerWidth - rect.width - margin);
+            }
 
-        if (left + rect.width > window.innerWidth - margin) {
-            left = clientX - rect.width;
-        }
-        if (left < margin) {
-            left = margin;
-        }
-        if (left + rect.width > window.innerWidth - margin) {
-            left = Math.max(margin, window.innerWidth - rect.width - margin);
+            if (top + rect.height > window.innerHeight - margin) {
+                top = clientY - rect.height;
+            }
+            if (top < margin) {
+                top = margin;
+            }
+            if (top + rect.height > window.innerHeight - margin) {
+                top = Math.max(margin, window.innerHeight - rect.height - margin);
+            }
+
+            ctxMenu.style.left = `${Math.round(left)}px`;
+            ctxMenu.style.top = `${Math.round(top)}px`;
+            ctxMenu.style.visibility = 'visible';
         }
 
-        if (top + rect.height > window.innerHeight - margin) {
-            top = clientY - rect.height;
-        }
-        if (top < margin) {
-            top = margin;
-        }
-        if (top + rect.height > window.innerHeight - margin) {
-            top = Math.max(margin, window.innerHeight - rect.height - margin);
-        }
+        document.addEventListener('contextmenu', function (e) {
+            setTimeout(function () {
+                if (ctxMenu.style.display !== 'none') {
+                    positionPopupMenu(e.clientX, e.clientY);
+                }
+            }, 0);
+        });
 
-        ctxMenu.style.left = `${Math.round(left)}px`;
-        ctxMenu.style.top = `${Math.round(top)}px`;
-        ctxMenu.style.visibility = 'visible';
+        const observer = new MutationObserver(function () {
+            if (ctxMenu.style.display !== 'none' && !ctxMenu.style.top) {
+                positionPopupMenu(window.innerWidth / 2, window.innerHeight / 2);
+            }
+        });
+        observer.observe(ctxMenu, { attributes: true, attributeFilter: ['style'] });
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && ctxMenu.style.display !== 'none') {
+                ctxMenu.style.display = 'none';
+            }
+        });
     }
 
-    document.addEventListener('contextmenu', function (e) {
-        setTimeout(function () {
-            if (ctxMenu.style.display !== 'none') {
-                positionPopupMenu(e.clientX, e.clientY);
+    const CUSTOM_SURNAMES_STORAGE_KEY = 'family_tree_custom_surnames_v1';
+
+    function escapeHtml(text) {
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function isValidSurnameWithoutQuestionMark(val) {
+        if (typeof val !== 'string') return false;
+        const cleaned = val.trim();
+        if (!cleaned) return false;
+        if (cleaned.includes('?') || cleaned.includes('？')) return false;
+        return true;
+    }
+
+    function loadCustomSurnames() {
+        try {
+            const raw = localStorage.getItem(CUSTOM_SURNAMES_STORAGE_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            if (!Array.isArray(parsed)) return [];
+            return parsed.filter(isValidSurnameWithoutQuestionMark).map(s => s.trim());
+        } catch (err) {
+            console.error('שגיאה בטעינת שמות משפחה שמורים:', err);
+            return [];
+        }
+    }
+
+    function saveCustomSurnames(list) {
+        const uniqueClean = Array.from(new Set(
+            (Array.isArray(list) ? list : [])
+                .filter(isValidSurnameWithoutQuestionMark)
+                .map(s => s.trim())
+        ));
+        localStorage.setItem(CUSTOM_SURNAMES_STORAGE_KEY, JSON.stringify(uniqueClean));
+        return uniqueClean;
+    }
+
+    async function openTreesSummaryModal() {
+        const modal = document.getElementById('treesSummaryModal');
+        const statsEl = document.getElementById('treesSummaryStats');
+        const tableContainer = document.getElementById('treesCountContainer');
+        const surnamesContainer = document.getElementById('surnamesListContainer');
+        if (!modal || !statsEl || !tableContainer || !surnamesContainer) return;
+
+        modal.style.display = 'flex';
+        statsEl.textContent = 'טוען נתוני אילנות...';
+        tableContainer.innerHTML = '';
+        surnamesContainer.innerHTML = '';
+
+        try {
+            const treesRes = await fetch('/api/trees');
+            const treesData = await treesRes.json();
+            if (!treesRes.ok) {
+                statsEl.textContent = 'שגיאה בטעינת האילנות: ' + (treesData.error || treesRes.status);
+                return;
             }
-        }, 0);
-    });
 
-    const observer = new MutationObserver(function () {
-        if (ctxMenu.style.display !== 'none' && !ctxMenu.style.top) {
-            positionPopupMenu(window.innerWidth / 2, window.innerHeight / 2);
-        }
-    });
-    observer.observe(ctxMenu, { attributes: true, attributeFilter: ['style'] });
+            const trees = Array.isArray(treesData) ? treesData : [];
+            if (trees.length === 0) {
+                statsEl.textContent = 'אין אילנות במערכת כרגע.';
+                return;
+            }
 
-    document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && ctxMenu.style.display !== 'none') {
-            ctxMenu.style.display = 'none';
+            const surnameCounts = new Map();
+            const rowsHtml = [];
+            let totalPeopleCount = 0;
+
+            for (const tree of trees) {
+                const fullRes = await fetch('/api/trees/' + tree.tree_id + '/full');
+                const fullData = fullRes.ok ? await fullRes.json() : { people: [] };
+                const people = Array.isArray(fullData.people) ? fullData.people : [];
+                const count = people.length;
+                totalPeopleCount += count;
+
+                rowsHtml.push(
+                    '<tr>' +
+                        '<td><strong>' + escapeHtml(tree.title || ('אילן #' + tree.tree_id)) + '</strong></td>' +
+                        '<td>' + count + ' רשומות</td>' +
+                    '</tr>'
+                );
+
+                people.forEach(p => {
+                    [p.last_name, p.maiden_name].forEach(nameField => {
+                        if (isValidSurnameWithoutQuestionMark(nameField)) {
+                            const cleanName = nameField.trim();
+                            surnameCounts.set(cleanName, (surnameCounts.get(cleanName) || 0) + 1);
+                        }
+                    });
+                });
+            }
+
+            const customSurnames = loadCustomSurnames();
+            customSurnames.forEach(s => {
+                if (!surnameCounts.has(s)) {
+                    surnameCounts.set(s, 0);
+                }
+            });
+
+            const sortedSurnames = Array.from(surnameCounts.entries()).sort((a, b) =>
+                a[0].localeCompare(b[0], 'he')
+            );
+
+            statsEl.textContent = 'סה״כ ' + trees.length + ' אילנות | סה״כ ' + totalPeopleCount + ' רשומות אנשים';
+            tableContainer.innerHTML =
+                '<table class="summary-table">' +
+                    '<thead><tr><th>שם האילן</th><th>מספר רשומות</th></tr></thead>' +
+                    '<tbody>' + rowsHtml.join('') + '</tbody>' +
+                '</table>';
+
+            if (sortedSurnames.length === 0) {
+                surnamesContainer.innerHTML = '<span style="color:#64748b; font-size:13px;">אין עדיין שמות משפחה להצגה.</span>';
+            } else {
+                surnamesContainer.innerHTML = sortedSurnames.map(([surname, cnt]) => {
+                    const label = cnt > 0 ? surname + ' (' + cnt + ')' : surname + ' (נוסף ידנית)';
+                    return '<span class="surname-chip">' + escapeHtml(label) + '</span>';
+                }).join('');
+            }
+        } catch (err) {
+            console.error('שגיאה בבניית חלון הסיכום:', err);
+            statsEl.textContent = 'שגיאת תקשורת בעת טעינת נתוני הסיכום.';
         }
-    });
+    }
+
+    function addCustomSurnameFromInput() {
+        const input = document.getElementById('customSurnameInput');
+        if (!input) return;
+        const rawVal = input.value.trim();
+        if (!rawVal) {
+            alert('נא להזין שם משפחה');
+            return;
+        }
+        if (rawVal.includes('?') || rawVal.includes('？')) {
+            alert('לא ניתן להוסיף שם משפחה המסומן בסימן שאלה (?)');
+            return;
+        }
+        const currentCustom = loadCustomSurnames();
+        if (!currentCustom.includes(rawVal)) {
+            currentCustom.push(rawVal);
+            saveCustomSurnames(currentCustom);
+        }
+        input.value = '';
+        openTreesSummaryModal();
+    }
+
+    const openBtn = document.getElementById('btnOpenSummaryModal');
+    if (openBtn) openBtn.addEventListener('click', openTreesSummaryModal);
+
+    const addSurnameBtn = document.getElementById('btnAddCustomSurname');
+    if (addSurnameBtn) addSurnameBtn.addEventListener('click', addCustomSurnameFromInput);
+
+    const surnameInput = document.getElementById('customSurnameInput');
+    if (surnameInput) {
+        surnameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addCustomSurnameFromInput();
+            }
+        });
+    }
 })();
 </script>
 </body>
