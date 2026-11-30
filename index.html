@@ -5,6 +5,45 @@
     <title>מערכת אילנות יוחסין</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌳</text></svg>">
     <link rel="stylesheet" href="style.css">
+    <style>
+        #contextMenu.popup-menu {
+            position: fixed !important;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 12px;
+            box-shadow: 0 14px 34px rgba(15, 23, 42, 0.24);
+            z-index: 9999;
+            min-width: 245px;
+            max-width: min(320px, calc(100vw - 24px));
+            max-height: calc(100vh - 24px);
+            overflow-y: auto;
+            padding: 4px 0;
+        }
+
+        #contextMenu.popup-menu #ctxHeader {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: #f8fafc !important;
+            padding: 9px 14px !important;
+            font-size: 13px !important;
+            font-weight: 700 !important;
+            color: #1e293b !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+        }
+
+        #contextMenu.popup-menu .ctx-item {
+            padding: 9px 14px;
+            font-size: 14px;
+            line-height: 1.35;
+            cursor: pointer;
+            transition: filter 0.15s ease, transform 0.1s ease;
+        }
+
+        #contextMenu.popup-menu .ctx-item:hover {
+            filter: brightness(0.96);
+        }
+    </style>
 </head>
 <body>
 <div class="container">
@@ -91,7 +130,7 @@
     </div>
 </div>
 
-<div id="contextMenu" class="no-print" style="display:none; position:fixed; background:white; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 4px 15px rgba(0,0,0,0.15); z-index:1000; min-width:225px; overflow:hidden;">
+<div id="contextMenu" class="no-print popup-menu" style="display:none; position:fixed; background:white; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 4px 15px rgba(0,0,0,0.15); z-index:1000; min-width:225px; overflow:hidden;">
     <div style="background:#f1f5f9; padding:8px 12px; font-size:12px; font-weight:bold; color:#475569; border-bottom:1px solid #e2e8f0;" id="ctxHeader">פעולות</div>
     <div class="ctx-item" style="background:#eff6ff; color:#1d4ed8; font-weight:bold;" onclick="movePersonGeneration(1)">⬇️ הורד דור אחד למטה</div>
     <div class="ctx-item" style="background:#eff6ff; color:#1d4ed8; font-weight:bold;" onclick="movePersonGeneration(-1)">⬆️ העלה דור אחד למעלה</div>
@@ -131,5 +170,67 @@
 <script src="gen_actions.js"></script>
 <script src="relations.js"></script>
 <script src="app.js"></script>
+<script>
+(function () {
+    const ctxMenu = document.getElementById('contextMenu');
+    if (!ctxMenu) return;
+
+    function positionPopupMenu(clientX, clientY) {
+        const margin = 12;
+        ctxMenu.classList.add('popup-menu');
+        ctxMenu.style.display = 'block';
+        ctxMenu.style.visibility = 'hidden';
+
+        const rect = ctxMenu.getBoundingClientRect();
+        let left = clientX;
+        let top = clientY;
+
+        if (left + rect.width > window.innerWidth - margin) {
+            left = clientX - rect.width;
+        }
+        if (left < margin) {
+            left = margin;
+        }
+        if (left + rect.width > window.innerWidth - margin) {
+            left = Math.max(margin, window.innerWidth - rect.width - margin);
+        }
+
+        if (top + rect.height > window.innerHeight - margin) {
+            top = clientY - rect.height;
+        }
+        if (top < margin) {
+            top = margin;
+        }
+        if (top + rect.height > window.innerHeight - margin) {
+            top = Math.max(margin, window.innerHeight - rect.height - margin);
+        }
+
+        ctxMenu.style.left = `${Math.round(left)}px`;
+        ctxMenu.style.top = `${Math.round(top)}px`;
+        ctxMenu.style.visibility = 'visible';
+    }
+
+    document.addEventListener('contextmenu', function (e) {
+        setTimeout(function () {
+            if (ctxMenu.style.display !== 'none') {
+                positionPopupMenu(e.clientX, e.clientY);
+            }
+        }, 0);
+    });
+
+    const observer = new MutationObserver(function () {
+        if (ctxMenu.style.display !== 'none' && !ctxMenu.style.top) {
+            positionPopupMenu(window.innerWidth / 2, window.innerHeight / 2);
+        }
+    });
+    observer.observe(ctxMenu, { attributes: true, attributeFilter: ['style'] });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && ctxMenu.style.display !== 'none') {
+            ctxMenu.style.display = 'none';
+        }
+    });
+})();
+</script>
 </body>
 </html>
