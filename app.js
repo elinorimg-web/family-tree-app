@@ -1,3 +1,10 @@
+let currentTreeId = null;
+let currentPeopleMap = {};
+let currentRelationships = [];
+let currentUnions = [];
+let lastComputedGen = {};
+let pendingRelation = null;
+let contextTargetPersonId = null;
 async function loadTreeData() {
     if (!currentTreeId) return;
 
