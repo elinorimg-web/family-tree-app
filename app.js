@@ -1,3 +1,5 @@
+const DELETE_TREE_PASSWORD = '1234'; // שני כאן את הסיסמה הרצויה למחיקת אילן
+
 let currentTreeId = null;
 let editingPersonId = null;
 let currentPeopleMap = {};
@@ -76,7 +78,15 @@ async function createTree() {
 
 async function deleteCurrentTree() {
     if (!currentTreeId) return;
+
+    const enteredPassword = prompt('למחיקת האילן לצמיתות, יש להקיש סיסמה:');
+    if (enteredPassword === null) return;
+    if (enteredPassword !== DELETE_TREE_PASSWORD) {
+        return alert('סיסמה שגויה. המחיקה בוטלה.');
+    }
+
     if (!confirm('למחוק לצמיתות את האילן הנבחר?')) return;
+
     const res = await fetch('/api/trees/' + currentTreeId, { method: 'DELETE' });
     if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
