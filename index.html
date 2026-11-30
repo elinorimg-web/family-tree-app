@@ -266,12 +266,15 @@
 <script>
 (function () {
     const ctxMenu = document.getElementById('contextMenu');
+    let suppressNextClickHide = false;
+
     if (ctxMenu) {
+        ctxMenu.classList.add('popup-menu');
+
         function positionPopupMenu(clientX, clientY) {
             const margin = 12;
-            ctxMenu.classList.add('popup-menu');
             ctxMenu.style.display = 'block';
-            ctxMenu.style.visibility = 'hidden';
+            ctxMenu.style.visibility = 'visible';
 
             const rect = ctxMenu.getBoundingClientRect();
             let left = clientX;
@@ -297,12 +300,25 @@
                 top = Math.max(margin, window.innerHeight - rect.height - margin);
             }
 
-            ctxMenu.style.left = `${Math.round(left)}px`;
-            ctxMenu.style.top = `${Math.round(top)}px`;
-            ctxMenu.style.visibility = 'visible';
+            ctxMenu.style.left = Math.round(left) + 'px';
+            ctxMenu.style.top = Math.round(top) + 'px';
         }
 
+        ctxMenu.addEventListener('click', function (e) {
+            e.stopPropagation();
+        });
+
+        ctxMenu.addEventListener('contextmenu', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+
         document.addEventListener('contextmenu', function (e) {
+            suppressNextClickHide = true;
+            setTimeout(function () {
+                suppressNextClickHide = false;
+            }, 150);
+
             setTimeout(function () {
                 if (ctxMenu.style.display !== 'none') {
                     positionPopupMenu(e.clientX, e.clientY);
@@ -310,12 +326,12 @@
             }, 0);
         });
 
-        const observer = new MutationObserver(function () {
-            if (ctxMenu.style.display !== 'none' && !ctxMenu.style.top) {
-                positionPopupMenu(window.innerWidth / 2, window.innerHeight / 2);
+        document.addEventListener('click', function (e) {
+            if (suppressNextClickHide) return;
+            if (ctxMenu.style.display !== 'none' && !ctxMenu.contains(e.target)) {
+                ctxMenu.style.display = 'none';
             }
         });
-        observer.observe(ctxMenu, { attributes: true, attributeFilter: ['style'] });
 
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape' && ctxMenu.style.display !== 'none') {
