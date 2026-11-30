@@ -6,7 +6,10 @@ let currentUnions = [];
 let contextTargetPersonId = null;
 let pendingRelation = null;
 
-document.addEventListener('click', () => { document.getElementById('contextMenu').style.display = 'none'; });
+document.addEventListener('click', () => {
+    const ctx = document.getElementById('contextMenu');
+    if (ctx) ctx.style.display = 'none';
+});
 
 document.getElementById('isDeceased').addEventListener('change', function() {
     document.getElementById('deathFieldContainer').style.display = this.checked ? 'block' : 'none';
@@ -22,33 +25,63 @@ function renderCurrentTree() {
 }
 
 async function loadTrees() {
-    const res = await fetch('/api/trees');
-    const trees = await res.json();
-    const select = document.getElementById('treeSelect');
-    select.innerHTML = '<option value="">-- בחרי אילן קיים --</option>';
-    trees.forEach(t => {
-        const opt = document.createElement('option');
-        opt.value = t.tree_id; opt.textContent = t.title;
-        select.appendChild(opt);
-    });
-    if (currentTreeId) select.value = currentTreeId;
+    try {
+        const res = await fetch('/api/trees');
+        const data = await res.json();
+        if (!res.ok) {
+            console.error('שגיאה בטעינת אילנות:', data);
+            alert('שגיאה בטעינת רשימת האילנות: ' + (data.error || res.status));
+            return;
+        }
+        const trees = Array.isArray(data) ? data : [];
+        const select = document.getElementById('treeSelect');
+        select.innerHTML = '<option value="">-- בחרי אילן קיים --</option>';
+        trees.forEach(t => {
+            const opt = document.createElement('option');
+            opt.value = t.tree_id;
+            opt.textContent = t.title;
+            select.appendChild(opt);
+        });
+        if (currentTreeId) select.value = currentTreeId;
+    } catch (err) {
+        console.error('כשל בתקשורת מול /api/trees:', err);
+        alert('לא ניתן להתחבר לשרת כדי לטעון את האילנות.');
+    }
 }
 
 async function createTree() {
     const email = document.getElementById('userEmail').value || 'admin@family.com';
     const title = document.getElementById('treeTitle').value;
     if (!title) return alert('נא להזין שם לאילן');
-    const res = await fetch('/api/trees', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, title }) });
-    const tree = await res.json();
-    currentTreeId = tree.tree_id;
-    document.getElementById('treeTitle').value = '';
-    await loadTrees(); loadTreeData();
+    try {
+        const res = await fetch('/api/trees', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, title })
+        });
+        const tree = await res.json();
+        if (!res.ok) {
+            alert('שגיאה ביצירת אילן: ' + (tree.error || res.status));
+            return;
+        }
+        currentTreeId = tree.tree_id;
+        document.getElementById('treeTitle').value = '';
+        await loadTrees();
+        await loadTreeData();
+    } catch (err) {
+        console.error('שגיאה ביצירת אילן:', err);
+        alert('שגיאת תקשורת ביצירת האילן.');
+    }
 }
 
 async function deleteCurrentTree() {
     if (!currentTreeId) return;
     if (!confirm('למחוק לצמיתות את האילן הנבחר?')) return;
-    await fetch('/api/trees/' + currentTreeId, { method: 'DELETE' });
+    const res = await fetch('/api/trees/' + currentTreeId, { method: 'DELETE' });
+    if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        return alert('שגיאה במחיקת אילן: ' + (errData.error || res.status));
+    }
     currentTreeId = null;
     document.getElementById('workspace').style.display = 'none';
     document.getElementById('btnDeleteTree').style.display = 'none';
@@ -84,9 +117,13 @@ function startEditPerson(personId) {
 }
 
 function cancelEdit() {
-    editingPersonId = null; pendingRelation = null;
+    editingPersonId = null;
+    pendingRelation = null;
     document.getElementById('existingPersonBox').style.display = 'none';
-    ['firstName','lastName','maidenName','occupation','birthApprox','birthPlace','link1','link2','deathApprox','burialPlace','personNotes'].forEach(id => document.getElementById(id).value = '');
+    ['firstName','lastName','maidenName','occupation','birthApprox','birthPlace','link1','link2','deathApprox','burialPlace','personNotes'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
     document.getElementById('isDeceased').checked = false;
     document.getElementById('deathType').value = 'regular';
     document.getElementById('deathFieldContainer').style.display = 'none';
@@ -99,7 +136,11 @@ function cancelEdit() {
 async function deletePerson(personId) {
     const p = currentPeopleMap[personId];
     if (!p || !confirm('למחוק את "' + formatFullName(p) + '"?')) return;
-    await fetch('/api/individuals/' + personId, { method: 'DELETE' });
+    const res = await fetch('/api/individuals/' + personId, { method: 'DELETE' });
+    if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        return alert('שגיאה במחיקת אדם: ' + (errData.error || res.status));
+    }
     if (editingPersonId === personId) cancelEdit();
     loadTreeData();
 }
@@ -108,15 +149,78 @@ async function loadTreeData() {
     const select = document.getElementById('treeSelect');
     currentTreeId = select.value;
     const deleteBtn = document.getElementById('btnDeleteTree');
-    if (!currentTreeId) { document.getElementById('workspace').style.display = 'none'; deleteBtn.style.display = 'none'; return; }
-    
+    if (!currentTreeId) {
+        document.getElementById('workspace').style.display = 'none';
+        deleteBtn.style.display = 'none';
+        return;
+    }
+
     focusedPersonId = null;
     document.getElementById('btnResetFocus').style.display = 'none';
     document.getElementById('workspace').style.display = 'block';
     deleteBtn.style.display = 'inline-block';
     document.getElementById('printTreeTitle').textContent = '🌳 אילן יוחסין: ' + select.options[select.selectedIndex].text;
 
-    const res = await fetch('/api/trees/' + currentTreeId + '/full');
-    const data = await res.json();
-    currentPeopleMap = {};
-    currentRelationships
+    try {
+        const res = await fetch('/api/trees/' + currentTreeId + '/full');
+        const data = await res.json();
+        if (!res.ok) {
+            alert('שגיאה בטעינת נתוני האילן: ' + (data.error || res.status));
+            return;
+        }
+        currentPeopleMap = {};
+        currentRelationships = Array.isArray(data.relationships) ? data.relationships : [];
+        currentUnions = Array.isArray(data.unions) ? data.unions : [];
+        (Array.isArray(data.people) ? data.people : []).forEach(p => {
+            currentPeopleMap[p.person_id] = p;
+        });
+        renderCurrentTree();
+    } catch (err) {
+        console.error('שגיאה בטעינת נתוני האילן:', err);
+        alert('שגיאת תקשורת בעת טעינת האילן.');
+    }
+}
+
+async function savePerson() {
+    const isDeceased = document.getElementById('isDeceased').checked;
+    const body = {
+        first_name: document.getElementById('firstName').value,
+        last_name: document.getElementById('lastName').value,
+        maiden_name: document.getElementById('maidenName').value,
+        gender: document.getElementById('gender').value,
+        occupation: document.getElementById('occupation').value,
+        birth_date_approx: document.getElementById('birthApprox').value,
+        birth_place: document.getElementById('birthPlace').value,
+        is_living: !isDeceased,
+        death_type: isDeceased ? document.getElementById('deathType').value : 'regular',
+        death_date_approx: isDeceased ? document.getElementById('deathApprox').value : null,
+        burial_place: isDeceased ? document.getElementById('burialPlace').value : null,
+        link_1: document.getElementById('link1').value,
+        link_2: document.getElementById('link2').value,
+        notes: document.getElementById('personNotes').value
+    };
+    if (!body.first_name) return alert('חובה להזין שם פרטי');
+    const url = editingPersonId ? '/api/individuals/' + editingPersonId : '/api/trees/' + currentTreeId + '/individuals';
+    const res = await fetch(url, {
+        method: editingPersonId ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    const savedPerson = await res.json();
+    if (!res.ok) {
+        return alert('שגיאה בשמירת האדם: ' + (savedPerson.error || res.status));
+    }
+    if (pendingRelation && savedPerson.person_id) {
+        await applyRelationBetween(pendingRelation.type, pendingRelation.targetId, savedPerson.person_id);
+    }
+    cancelEdit();
+    loadTreeData();
+}
+
+document.getElementById('treeSelect').addEventListener('change', () => { cancelEdit(); loadTreeData(); });
+document.getElementById('btnCreateTree').addEventListener('click', createTree);
+document.getElementById('btnDeleteTree').addEventListener('click', deleteCurrentTree);
+document.getElementById('btnAddPerson').addEventListener('click', savePerson);
+document.getElementById('btnLinkExisting').addEventListener('click', linkExistingPerson);
+document.getElementById('btnCancelEdit').addEventListener('click', cancelEdit);
+loadTrees();
