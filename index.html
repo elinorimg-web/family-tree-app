@@ -64,23 +64,19 @@
             font-weight: 700;
         }
 
-        .tree-link-btn {
-            background: #1a56db;
-            color: #ffffff;
-            border: none;
-            border-radius: 6px;
-            padding: 5px 10px;
-            font-size: 13px;
-            font-weight: 600;
+        .tree-access-link {
+            color: #1a56db;
+            font-weight: 700;
+            text-decoration: underline;
             cursor: pointer;
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
+            background: none;
+            border: none;
+            padding: 0;
+            font-size: 14px;
         }
 
-        .tree-link-btn:hover {
-            background: #1e40af;
+        .tree-access-link:hover {
+            color: #1e3a8a;
         }
 
         .surname-chips {
@@ -132,3 +128,73 @@
         </div>
         <button id="btnCreateTree" type="button">+ צור אילן חדש</button>
     </div>
+
+    <div id="workspace" style="display:none;">
+        <div class="box no-print" id="personFormBox">
+            <h2 id="formTitle">2. הוספת אדם לאילן</h2>
+
+            <div id="existingPersonBox" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; padding:12px; border-radius:8px; margin-bottom:15px;">
+                <strong>🔗 אפשרות 1: בחרי אדם שכבר קיים באילן לחיבור מיידי:</strong><br>
+                <div style="display:flex; gap:10px; margin-top:6px;">
+                    <select id="existingPersonSelect" style="flex:1;"></select>
+                    <button id="btnLinkExisting" type="button" style="background:#0284c7;">חבר אדם קיים</button>
+                </div>
+                <div style="margin-top:8px; font-size:13px; color:#475569;"><strong>או אפשרות 2:</strong> מלאי את הפרטים למטה ליצירת אדם חדש:</div>
+            </div>
+
+            <div class="grid">
+                <div>
+                    <input type="text" id="firstName" placeholder="שם פרטי *" style="width:94%"><br>
+                    <input type="text" id="lastName" placeholder="שם משפחה" style="width:94%"><br>
+                    <input type="text" id="maidenName" placeholder="שם משפחה לפני נישואין (אופציונלי)" style="width:94%"><br>
+                    <select id="gender" style="width:98%">
+                        <option value="male">זכר</option>
+                        <option value="female">נקבה</option>
+                        <option value="unknown">לא ידוע</option>
+                    </select><br>
+                    <input type="text" id="occupation" placeholder="עיסוק עיקרי" style="width:94%"><br>
+                    <input type="text" id="birthApprox" placeholder="שנת/תאריך לידה" style="width:94%"><br>
+                    <input type="text" id="birthPlace" placeholder="מקום לידה" style="width:94%"><br>
+                </div>
+                <div>
+                    <label class="checkbox-row">
+                        <input type="checkbox" id="isDeceased">
+                        <span>נפטר/ה (ז״ל)</span>
+                    </label>
+                    <div id="deathFieldContainer" style="display:none; padding-right:15px; border-right:2px solid #cbd5e1;">
+                        <select id="deathType" style="width:96%">
+                            <option value="regular">פטירה רגילה (מסגרת שחורה)</option>
+                            <option value="holocaust">נספה בשואה הי״ד (מסגרת שחורה + צהובה)</option>
+                            <option value="idf">חלל צה״ל ז״ל (מסגרת שחורה + כחולה)</option>
+                        </select><br>
+                        <input type="text" id="deathApprox" placeholder="שנת/תאריך פטירה (אופציונלי)" style="width:92%"><br>
+                        <input type="text" id="burialPlace" placeholder="מקום קבורה (אופציונלי)" style="width:92%"><br>
+                    </div>
+                    <input type="url" id="link1" placeholder="קישור 1 (ויקיפדיה / יזכור / יד ושם)" style="width:94%"><br>
+                    <input type="url" id="link2" placeholder="קישור 2 נוסף" style="width:94%"><br>
+                    <textarea id="personNotes" rows="4" placeholder="סיפור חיים, הערות היסטוריות, יחידה צבאית וכו׳ (אופציונלי)" style="width:94%; resize:vertical;"></textarea><br>
+                </div>
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px;">
+                <button id="btnAddPerson" type="button">+ הוסף אדם לאילן</button>
+                <button id="btnDeleteEditingPerson" type="button" style="background: #dc2626; display: none;" onclick="if (typeof editingPersonId !== 'undefined' && editingPersonId && typeof deletePerson === 'function') deletePerson(editingPersonId);">🗑️ מחק רשומה</button>
+                <button id="btnCancelEdit" type="button" style="background: #64748b; display: none;">ביטול</button>
+            </div>
+        </div>
+
+        <div class="box">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                <h2 id="printTreeTitle" style="margin:0;">🖼️ תרשים אילן היוחסין</h2>
+                <div class="no-print" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <button type="button" onclick="addExtraGenerationRow()" style="background:#4f46e5;">+ הוסף שורת דור</button>
+                    <button type="button" id="btnResetFocus" onclick="resetBranchFocus()" style="background:#d97706; display:none;">🌐 הצג את כל האילן</button>
+                    <button type="button" onclick="window.print()" style="background:#0f766e;">🖨️ הדפס / שמור כ-PDF</button>
+                </div>
+            </div>
+            <div style="font-size:12px; color:#64748b; margin-bottom:8px;" class="no-print">💡 טיפ: לחצה לחיצה ארוכה על קליק שמאלי וגררי להזזת האילן, לחיצה רגילה על אדם להצגת פרטיו ולעריכה, או קליק ימני להזזת דור והוספת קרובים.</div>
+            <div class="tree-canvas"><div id="treeDiagram" class="tree"></div></div>
+        </div>
+    </div>
+</div>
+
+<div id="contextMenu" class="no-print popup-menu" style="display:none; position:fixed; background:white; border:1px solid #cbd5e1; border-radius:8px
