@@ -197,4 +197,443 @@
     </div>
 </div>
 
-<div id="contextMenu" class="no-print popup-menu" style="display:none; position:fixed; background:white; border:1px solid #cbd5e1; border-radius:8px
+<div id="contextMenu" class="no-print popup-menu" style="display:none; position:fixed; background:white; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 4px 15px rgba(0,0,0,0.15); z-index:1000; min-width:225px; overflow:hidden;">
+    <div style="background:#f1f5f9; padding:8px 12px; font-size:12px; font-weight:bold; color:#475569; border-bottom:1px solid #e2e8f0;" id="ctxHeader">פעולות</div>
+    <div class="ctx-item" style="background:#eff6ff; color:#1d4ed8; font-weight:bold;" onclick="movePersonGeneration(1)">⬇️ הורד דור אחד למטה</div>
+    <div class="ctx-item" style="background:#eff6ff; color:#1d4ed8; font-weight:bold;" onclick="movePersonGeneration(-1)">⬆️ העלה דור אחד למעלה</div>
+    <div class="ctx-item" style="font-size:12px; color:#64748b;" onclick="movePersonGeneration(0)">🔄 אפס מיקום דור אוטומטי</div>
+    <div class="ctx-item" style="background:#fffbeb; color:#b45309; font-weight:bold;" onclick="focusOnBranch()">🔍 התמקד בענף של אדם זה</div>
+    <div class="ctx-item" onclick="startRelativeAdd('spouse_married')">💍 הוסף/חבר בן/בת זוג (נשואים)</div>
+    <div class="ctx-item" onclick="startRelativeAdd('spouse_divorced')">💔 הוסף/חבר גרוש/ה (קו מקווקו)</div>
+    <div class="ctx-item" onclick="startRelativeAdd('father')">👨 הוסף/חבר אבא</div>
+    <div class="ctx-item" onclick="startRelativeAdd('mother')">👩 הוסף/חבר אמא</div>
+    <div class="ctx-item" onclick="startRelativeAdd('brother')">👦 הוסף/חבר אח</div>
+    <div class="ctx-item" onclick="startRelativeAdd('sister')">👧 הוסף/חבר אחות</div>
+    <div class="ctx-item" onclick="startRelativeAdd('son')">👶 הוסף/חבר בן</div>
+    <div class="ctx-item" onclick="startRelativeAdd('daughter')">👧 הוסף/חבר בת</div>
+    <div class="ctx-item" onclick="startRelativeAdd('child')">👶 הוסף/חבר צאצא (מין לא ידוע)</div>
+    <div class="ctx-item" style="color:#dc2626; background:#fef2f2;" onclick="openDisconnectModal()">✂️ נתק קשרים (זוגיות / הורים)</div>
+</div>
+
+<div id="treesSummaryModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
+    <div class="modal-box" style="max-width: 720px; width: 92%;">
+        <h3 style="margin-top:0; color:#0f766e;">📊 סיכום אילנות ורשימת שמות משפחה</h3>
+
+        <div id="treesSummaryStats" style="font-size:14px; font-weight:700; color:#1e293b; margin-bottom:10px;"></div>
+        <div id="treesCountContainer" style="max-height: 220px; overflow-y: auto; margin-bottom: 18px;"></div>
+
+        <hr style="border:0; border-top:1px solid #e2e8f0; margin: 14px 0;">
+
+        <h4 style="margin: 0 0 6px 0; color:#1e293b;">🏷️ רשימת שמות משפחה שהוקמו באילנות (ללא סימני שאלה ?)</h4>
+        <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <input type="text" id="customSurnameInput" placeholder="הוספת שם משפחה נוסף לרשימה (ללא ?)" style="flex:1;">
+            <button id="btnAddCustomSurname" type="button" style="background:#1a56db;">+ הוסף לרשימה</button>
+        </div>
+        <div id="surnamesListContainer" class="surname-chips"></div>
+
+        <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+            <button type="button" onclick="document.getElementById('treesSummaryModal').style.display='none'" style="background:#64748b;">סגור</button>
+        </div>
+    </div>
+</div>
+
+<div id="bioModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
+    <div class="modal-box">
+        <h3 id="bioTitle" style="margin-top:0; color:#1a56db;"></h3>
+        <div id="bioContent" style="white-space:pre-wrap; line-height:1.6; color:#1e293b; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;"></div>
+        <div id="bioActions" style="display:flex; gap:10px; justify-content:flex-end; margin-top:15px;">
+            <button type="button" id="btnEditFromBio" style="background:#059669;">✏️ ערוך פרטים</button>
+            <button type="button" onclick="document.getElementById('bioModal').style.display='none'" style="background:#64748b;">סגור</button>
+        </div>
+    </div>
+</div>
+
+<div id="disconnectModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
+    <div class="modal-box">
+        <h3 id="discTitle" style="margin-top:0; color:#dc2626;"></h3>
+        <div id="discList"></div>
+        <button type="button" onclick="document.getElementById('disconnectModal').style.display='none'" style="margin-top:15px; background:#64748b;">סגור</button>
+    </div>
+</div>
+
+<script src="modal.js"></script>
+<script src="generations.js"></script>
+<script src="svg_lines.js"></script>
+<script src="ui.js"></script>
+<script src="gen_actions.js"></script>
+<script src="relations.js"></script>
+<script src="app.js"></script>
+<script>
+(function () {
+    const ctxMenu = document.getElementById('contextMenu');
+    if (ctxMenu) {
+        function positionPopupMenu(clientX, clientY) {
+            const margin = 12;
+            ctxMenu.classList.add('popup-menu');
+            ctxMenu.style.display = 'block';
+            ctxMenu.style.visibility = 'hidden';
+
+            const rect = ctxMenu.getBoundingClientRect();
+            let left = clientX;
+            let top = clientY;
+
+            if (left + rect.width > window.innerWidth - margin) {
+                left = clientX - rect.width;
+            }
+            if (left < margin) {
+                left = margin;
+            }
+            if (left + rect.width > window.innerWidth - margin) {
+                left = Math.max(margin, window.innerWidth - rect.width - margin);
+            }
+
+            if (top + rect.height > window.innerHeight - margin) {
+                top = clientY - rect.height;
+            }
+            if (top < margin) {
+                top = margin;
+            }
+            if (top + rect.height > window.innerHeight - margin) {
+                top = Math.max(margin, window.innerHeight - rect.height - margin);
+            }
+
+            ctxMenu.style.left = `${Math.round(left)}px`;
+            ctxMenu.style.top = `${Math.round(top)}px`;
+            ctxMenu.style.visibility = 'visible';
+        }
+
+        document.addEventListener('contextmenu', function (e) {
+            setTimeout(function () {
+                if (ctxMenu.style.display !== 'none') {
+                    positionPopupMenu(e.clientX, e.clientY);
+                }
+            }, 0);
+        });
+
+        const observer = new MutationObserver(function () {
+            if (ctxMenu.style.display !== 'none' && !ctxMenu.style.top) {
+                positionPopupMenu(window.innerWidth / 2, window.innerHeight / 2);
+            }
+        });
+        observer.observe(ctxMenu, { attributes: true, attributeFilter: ['style'] });
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && ctxMenu.style.display !== 'none') {
+                ctxMenu.style.display = 'none';
+            }
+        });
+    }
+
+    const formTitleEl = document.getElementById('formTitle');
+    const delEditBtn = document.getElementById('btnDeleteEditingPerson');
+    if (formTitleEl && delEditBtn) {
+        const syncDeleteEditBtn = function () {
+            const isEditing = Boolean(window.editingPersonId) || formTitleEl.textContent.includes('עריכת:');
+            delEditBtn.style.display = isEditing ? 'inline-block' : 'none';
+        };
+        syncDeleteEditBtn();
+        const formObserver = new MutationObserver(syncDeleteEditBtn);
+        formObserver.observe(formTitleEl, { childList: true, characterData: true, subtree: true });
+    }
+
+    const canvas = document.querySelector('.tree-canvas');
+    const diagram = document.getElementById('treeDiagram');
+    if (canvas && diagram) {
+        const LONG_PRESS_MS = 200;
+        let holdTimer = null;
+        let isPanning = false;
+        let didPan = false;
+        let dragOriginX = 0;
+        let dragOriginY = 0;
+        let offsetX = 0;
+        let offsetY = 0;
+
+        function applyDiagramTransform() {
+            diagram.style.transform = `translate3d(${Math.round(offsetX)}px, ${Math.round(offsetY)}px, 0)`;
+        }
+
+        function resetDiagramPan() {
+            offsetX = 0;
+            offsetY = 0;
+            applyDiagramTransform();
+        }
+
+        window.resetTreeDiagramPan = resetDiagramPan;
+
+        const treeSelectEl = document.getElementById('treeSelect');
+        if (treeSelectEl) {
+            treeSelectEl.addEventListener('change', resetDiagramPan);
+        }
+
+        function clearHoldTimer() {
+            if (holdTimer !== null) {
+                clearTimeout(holdTimer);
+                holdTimer = null;
+            }
+        }
+
+        canvas.addEventListener('mousedown', function (e) {
+            if (e.button !== 0) return;
+
+            didPan = false;
+            isPanning = false;
+
+            clearHoldTimer();
+            holdTimer = setTimeout(function () {
+                isPanning = true;
+                didPan = true;
+                dragOriginX = e.clientX - offsetX;
+                dragOriginY = e.clientY - offsetY;
+                canvas.classList.add('pan-active');
+            }, LONG_PRESS_MS);
+        });
+
+        window.addEventListener('mousemove', function (e) {
+            if (!isPanning) return;
+            offsetX = e.clientX - dragOriginX;
+            offsetY = e.clientY - dragOriginY;
+            applyDiagramTransform();
+        });
+
+        function finishMouseHold() {
+            clearHoldTimer();
+            if (isPanning) {
+                isPanning = false;
+                canvas.classList.remove('pan-active');
+                setTimeout(function () {
+                    didPan = false;
+                }, 0);
+            }
+        }
+
+        window.addEventListener('mouseup', finishMouseHold);
+        window.addEventListener('blur', finishMouseHold);
+
+        canvas.addEventListener('click', function (e) {
+            if (didPan) {
+                e.preventDefault();
+                e.stopPropagation();
+                didPan = false;
+            }
+        }, true);
+    }
+
+    async function jumpToTreeFromSummary(treeId) {
+        if (!treeId) return;
+        const modal = document.getElementById('treesSummaryModal');
+        const select = document.getElementById('treeSelect');
+
+        if (modal) modal.style.display = 'none';
+
+        if (select) {
+            if (!Array.from(select.options).some(opt => String(opt.value) === String(treeId))) {
+                const opt = document.createElement('option');
+                opt.value = treeId;
+                opt.textContent = 'אילן #' + treeId;
+                select.appendChild(opt);
+            }
+            select.value = treeId;
+        }
+
+        if (typeof currentTreeId !== 'undefined') {
+            currentTreeId = treeId;
+        }
+        if (typeof cancelEdit === 'function') {
+            cancelEdit();
+        }
+        if (typeof window.resetTreeDiagramPan === 'function') {
+            window.resetTreeDiagramPan();
+        }
+        if (typeof loadTreeData === 'function') {
+            await loadTreeData();
+        }
+        const workspace = document.getElementById('workspace');
+        if (workspace) {
+            workspace.scrollIntoView({ behavior: 'smooth' });
+        }
+    }
+
+    window.jumpToTreeFromSummary = jumpToTreeFromSummary;
+
+    const CUSTOM_SURNAMES_STORAGE_KEY = 'family_tree_custom_surnames_v1';
+
+    function escapeHtml(text) {
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function isValidSurnameWithoutQuestionMark(val) {
+        if (typeof val !== 'string') return false;
+        const cleaned = val.trim();
+        if (!cleaned) return false;
+        if (cleaned.includes('?') || cleaned.includes('？')) return false;
+        return true;
+    }
+
+    function loadCustomSurnames() {
+        try {
+            const raw = localStorage.getItem(CUSTOM_SURNAMES_STORAGE_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            if (!Array.isArray(parsed)) return [];
+            return parsed.filter(isValidSurnameWithoutQuestionMark).map(s => s.trim());
+        } catch (err) {
+            console.error('שגיאה בטעינת שמות משפחה שמורים:', err);
+            return [];
+        }
+    }
+
+    function saveCustomSurnames(list) {
+        const uniqueClean = Array.from(new Set(
+            (Array.isArray(list) ? list : [])
+                .filter(isValidSurnameWithoutQuestionMark)
+                .map(s => s.trim())
+        ));
+        localStorage.setItem(CUSTOM_SURNAMES_STORAGE_KEY, JSON.stringify(uniqueClean));
+        return uniqueClean;
+    }
+
+    async function openTreesSummaryModal() {
+        const modal = document.getElementById('treesSummaryModal');
+        const statsEl = document.getElementById('treesSummaryStats');
+        const tableContainer = document.getElementById('treesCountContainer');
+        const surnamesContainer = document.getElementById('surnamesListContainer');
+        if (!modal || !statsEl || !tableContainer || !surnamesContainer) return;
+
+        modal.style.display = 'flex';
+        statsEl.textContent = 'טוען נתוני אילנות...';
+        tableContainer.innerHTML = '';
+        surnamesContainer.innerHTML = '';
+
+        try {
+            const treesRes = await fetch('/api/trees');
+            const treesData = await treesRes.json();
+            if (!treesRes.ok) {
+                statsEl.textContent = 'שגיאה בטעינת האילנות: ' + (treesData.error || treesRes.status);
+                return;
+            }
+
+            const trees = Array.isArray(treesData) ? treesData : [];
+            if (trees.length === 0) {
+                statsEl.textContent = 'אין אילנות במערכת כרגע.';
+                return;
+            }
+
+            const surnameCounts = new Map();
+            const rowsHtml = [];
+            let totalPeopleCount = 0;
+
+            for (const tree of trees) {
+                const fullRes = await fetch('/api/trees/' + tree.tree_id + '/full');
+                const fullData = fullRes.ok ? await fullRes.json() : { people: [] };
+                const people = Array.isArray(fullData.people) ? fullData.people : [];
+                const count = people.length;
+                totalPeopleCount += count;
+
+                const treeTitle = tree.title || ('אילן #' + tree.tree_id);
+                const safeId = escapeHtml(tree.tree_id);
+                rowsHtml.push(
+                    '<tr>' +
+                        '<td><strong>' + escapeHtml(treeTitle) + '</strong></td>' +
+                        '<td>' + count + ' רשומות</td>' +
+                        '<td><a href="#tree-' + safeId + '" class="tree-access-link" data-tree-id="' + safeId + '">מעבר לאילן</a></td>' +
+                    '</tr>'
+                );
+
+                people.forEach(p => {
+                    [p.last_name, p.maiden_name].forEach(nameField => {
+                        if (isValidSurnameWithoutQuestionMark(nameField)) {
+                            const cleanName = nameField.trim();
+                            surnameCounts.set(cleanName, (surnameCounts.get(cleanName) || 0) + 1);
+                        }
+                    });
+                });
+            }
+
+            const customSurnames = loadCustomSurnames();
+            customSurnames.forEach(s => {
+                if (!surnameCounts.has(s)) {
+                    surnameCounts.set(s, 0);
+                }
+            });
+
+            const sortedSurnames = Array.from(surnameCounts.entries()).sort((a, b) =>
+                a[0].localeCompare(b[0], 'he')
+            );
+
+            statsEl.textContent = 'סה״כ ' + trees.length + ' אילנות | סה״כ ' + totalPeopleCount + ' רשומות אנשים';
+            tableContainer.innerHTML =
+                '<table class="summary-table">' +
+                    '<thead><tr><th>שם האילן</th><th>מספר רשומות</th><th>קישור עבודה</th></tr></thead>' +
+                    '<tbody>' + rowsHtml.join('') + '</tbody>' +
+                '</table>';
+
+            tableContainer.querySelectorAll('.tree-access-link').forEach(linkEl => {
+                linkEl.addEventListener('click', function (ev) {
+                    ev.preventDefault();
+                    const targetTreeId = this.getAttribute('data-tree-id');
+                    jumpToTreeFromSummary(targetTreeId);
+                });
+            });
+
+            if (sortedSurnames.length === 0) {
+                surnamesContainer.innerHTML = '<span style="color:#64748b; font-size:13px;">אין עדיין שמות משפחה להצגה.</span>';
+            } else {
+                surnamesContainer.innerHTML = sortedSurnames.map(([surname, cnt]) => {
+                    const label = cnt > 0 ? surname + ' (' + cnt + ')' : surname + ' (נוסף ידנית)';
+                    return '<span class="surname-chip">' + escapeHtml(label) + '</span>';
+                }).join('');
+            }
+        } catch (err) {
+            console.error('שגיאה בבניית חלון הסיכום:', err);
+            statsEl.textContent = 'שגיאת תקשורת בעת טעינת נתוני הסיכום.';
+        }
+    }
+
+    function addCustomSurnameFromInput() {
+        const input = document.getElementById('customSurnameInput');
+        if (!input) return;
+        const rawVal = input.value.trim();
+        if (!rawVal) {
+            alert('נא להזין שם משפחה');
+            return;
+        }
+        if (rawVal.includes('?') || rawVal.includes('？')) {
+            alert('לא ניתן להוסיף שם משפחה המסומן בסימן שאלה (?)');
+            return;
+        }
+        const currentCustom = loadCustomSurnames();
+        if (!currentCustom.includes(rawVal)) {
+            currentCustom.push(rawVal);
+            saveCustomSurnames(currentCustom);
+        }
+        input.value = '';
+        openTreesSummaryModal();
+    }
+
+    const openBtn = document.getElementById('btnOpenSummaryModal');
+    if (openBtn) {
+        openBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            openTreesSummaryModal();
+        });
+    }
+
+    const addSurnameBtn = document.getElementById('btnAddCustomSurname');
+    if (addSurnameBtn) addSurnameBtn.addEventListener('click', addCustomSurnameFromInput);
+
+    const surnameInput = document.getElementById('customSurnameInput');
+    if (surnameInput) {
+        surnameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addCustomSurnameFromInput();
+            }
+        });
+    }
+})();
+</script>
+</body>
+</html>
