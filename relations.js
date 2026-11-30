@@ -1,3 +1,124 @@
+function openContextMenu(e, personId) {
+    if (e && typeof e.preventDefault === 'function') {
+        e.preventDefault();
+    }
+    contextTargetPersonId = personId;
+    const p = (typeof currentPeopleMap === 'object' && currentPeopleMap) ? currentPeopleMap[personId] : null;
+    const headerEl = document.getElementById('ctxHeader');
+    if (headerEl) {
+        const nameText = p
+            ? (typeof formatFullName === 'function' ? formatFullName(p) : (p.first_name || ''))
+            : '';
+        headerEl.textContent = 'קרובים עבור: ' + nameText;
+    }
+
+    const menu = document.getElementById('contextMenu');
+    if (menu) {
+        menu.style.display = 'block';
+        const clientX = e && typeof e.clientX === 'number' ? e.clientX : 120;
+        const clientY = e && typeof e.clientY === 'number' ? e.clientY : 120;
+        menu.style.left = Math.min(clientX, window.innerWidth - 240) + 'px';
+        menu.style.top = Math.min(clientY, window.innerHeight - 380) + 'px';
+    }
+}
+
+function startRelativeAdd(relType) {
+    const target = (typeof currentPeopleMap === 'object' && currentPeopleMap) ? currentPeopleMap[contextTargetPersonId] : null;
+    if (!target) {
+        alert('לא נבחר אדם יעד לחיבור.');
+        return;
+    }
+
+    if (typeof cancelEdit === 'function') {
+        cancelEdit();
+    }
+    pendingRelation = {
+        type: relType,
+        targetId: contextTargetPersonId
+    };
+
+    const sel = document.getElementById('existingPersonSelect');
+    if (sel) {
+        sel.innerHTML = '<option value="">-- בחרי אדם קיים מהאילן --</option>';
+        Object.values(currentPeopleMap).forEach(p => {
+            if (String(p.person_id) !== String(contextTargetPersonId)) {
+                const label = typeof formatFullName === 'function' ? formatFullName(p) : (p.first_name || '');
+                sel.innerHTML += '<option value="' + p.person_id + '">' + label + '</option>';
+            }
+        });
+    }
+
+    const existingBox = document.getElementById('existingPersonBox');
+    if (existingBox) existingBox.style.display = 'block';
+
+    const genderEl = document.getElementById('gender');
+    if (genderEl) {
+        if (['father', 'brother', 'son'].includes(relType)) {
+            genderEl.value = 'male';
+        } else if (['mother', 'sister', 'daughter'].includes(relType)) {
+            genderEl.value = 'female';
+        } else if (relType === 'child') {
+            genderEl.value = 'unknown';
+        } else {
+            genderEl.value = target.gender === 'male' ? 'female' : 'male';
+        }
+    }
+
+    const lastNameEl = document.getElementById('lastName');
+    if (lastNameEl && target.last_name && !['mother', 'spouse_married', 'spouse_divorced'].includes(relType)) {
+        lastNameEl.value = target.last_name;
+    }
+
+    const labels = {
+        spouse_married: '💍 הוספת/חיבור בן/בת זוג',
+        spouse_divorced: '💔 הוספת/חבר גרוש/ה',
+        father: '👨 הוספת/חבר אבא',
+        mother: '👩 הוספת/חבר אמא',
+        brother: '👦 הוספת/חבר אח',
+        sister: '👧 הוספת/חבר אחות',
+        son: '👶 הוספת/חבר בן',
+        daughter: '👧 הוספת/חבר בת',
+        child: '👶 הוספת צאצא (מין לא ידוע)'
+    };
+
+    const targetName = typeof formatFullName === 'function' ? formatFullName(target) : (target.first_name || '');
+    const titleEl = document.getElementById('formTitle');
+    if (titleEl) {
+        titleEl.textContent = (labels[relType] || 'הוספת קרוב') + ' עבור: ' + targetName;
+    }
+
+    const addBtn = document.getElementById('btnAddPerson');
+    if (addBtn) {
+        addBtn.textContent = '💾 שמור אדם חדש וחבר';
+        addBtn.style.background = '#059669';
+    }
+
+    const cancelBtn = document.getElementById('btnCancelEdit');
+    if (cancelBtn) cancelBtn.style.display = 'inline-block';
+
+    const formBox = document.getElementById('personFormBox');
+    if (formBox) formBox.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function sendRelationRequest(url, method, payload) {
+    const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const text = await res.text();
+    let data = {};
+    try {
+        data = text ? JSON.parse(text) : {};
+    } catch (_) {
+        data = { raw: text };
+    }
+    if (!res.ok) {
+        throw new Error(data.error || data.message || ('קוד שגיאה ' + res.status));
+    }
+    return data;
+}
+
 async function applyRelationBetween(relType, targetId, otherPersonId) {
     if (!currentTreeId || !targetId || !otherPersonId) {
         alert('חסרים נתונים לחיבור הקשר (אילן או מזהי אנשים).');
@@ -29,7 +150,8 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
                 manual_gen: targetGen + 1
             });
         } else if (relType === 'brother' || relType === 'sister') {
-            const parents = currentRelationships
+            const rels = Array.isArray(currentRelationships) ? currentRelationships : [];
+            const parents = rels
                 .filter(r => String(r.child_id) === String(targetId))
                 .map(r => r.parent_id);
 
@@ -43,9 +165,11 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
             } else {
                 const p1 = currentPeopleMap[parents[0]];
                 const p2 = currentPeopleMap[parents[1]];
+                const n1 = typeof formatFullName === 'function' ? formatFullName(p1) : (p1?.first_name || '');
+                const n2 = typeof formatFullName === 'function' ? formatFullName(p2) : (p2?.first_name || '');
                 const choice = prompt(
                     'למי מהורי ' + (currentPeopleMap[targetId]?.first_name || '') + ' לשייך?\n1: ' +
-                    formatFullName(p1) + '\n2: ' + formatFullName(p2) + '\n3: שניהם',
+                    n1 + '\n2: ' + n2 + '\n3: שניהם',
                     '3'
                 );
                 const selected = choice === '1' ? [parents[0]] : (choice === '2' ? [parents[1]] : parents);
@@ -77,5 +201,16 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
         console.error('שגיאה בחיבור הקשר:', err);
         alert('האדם נשמר, אך החיבור נכשל: ' + err.message);
         return false;
+    }
+}
+
+async function linkExistingPerson() {
+    const sel = document.getElementById('existingPersonSelect');
+    const existingId = sel ? sel.value : '';
+    if (!existingId || !pendingRelation) return alert('נא לבחור אדם מהרשימה');
+    const ok = await applyRelationBetween(pendingRelation.type, pendingRelation.targetId, existingId);
+    if (ok) {
+        if (typeof cancelEdit === 'function') cancelEdit();
+        if (typeof loadTreeData === 'function') await loadTreeData();
     }
 }
