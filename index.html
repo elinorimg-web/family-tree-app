@@ -160,8 +160,9 @@
                     <textarea id="personNotes" rows="4" placeholder="סיפור חיים, הערות היסטוריות, יחידה צבאית וכו׳ (אופציונלי)" style="width:94%; resize:vertical;"></textarea><br>
                 </div>
             </div>
-            <div style="display: flex; gap: 10px; margin-top: 10px;">
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px;">
                 <button id="btnAddPerson" type="button">+ הוסף אדם לאילן</button>
+                <button id="btnDeleteEditingPerson" type="button" style="background: #dc2626; display: none;" onclick="if (typeof editingPersonId !== 'undefined' && editingPersonId && typeof deletePerson === 'function') deletePerson(editingPersonId);">🗑️ מחק רשומה</button>
                 <button id="btnCancelEdit" type="button" style="background: #64748b; display: none;">ביטול</button>
             </div>
         </div>
@@ -306,6 +307,19 @@
                 ctxMenu.style.display = 'none';
             }
         });
+    }
+
+    // הצגת/הסתרת לחצן "מחק רשומה" לפי מצב עריכה לעומת הוספה חדשה
+    const formTitleEl = document.getElementById('formTitle');
+    const delEditBtn = document.getElementById('btnDeleteEditingPerson');
+    if (formTitleEl && delEditBtn) {
+        const syncDeleteEditBtn = function () {
+            const isEditing = Boolean(window.editingPersonId) || formTitleEl.textContent.includes('עריכת:');
+            delEditBtn.style.display = isEditing ? 'inline-block' : 'none';
+        };
+        syncDeleteEditBtn();
+        const formObserver = new MutationObserver(syncDeleteEditBtn);
+        formObserver.observe(formTitleEl, { childList: true, characterData: true, subtree: true });
     }
 
     const canvas = document.querySelector('.tree-canvas');
