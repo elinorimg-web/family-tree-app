@@ -16,10 +16,16 @@ function openContextMenu(e, personId) {
 
 function startRelativeAdd(relType) {
     const target = currentPeopleMap[contextTargetPersonId];
-    if (!target) return;
+    if (!target) {
+        alert('לא נבחר אדם יעד לחיבור.');
+        return;
+    }
 
     cancelEdit();
-    pendingRelation = { type: relType, targetId: contextTargetPersonId };
+    pendingRelation = {
+        type: relType,
+        targetId: contextTargetPersonId
+    };
 
     const sel = document.getElementById('existingPersonSelect');
     if (sel) {
@@ -67,15 +73,22 @@ function startRelativeAdd(relType) {
     document.getElementById('personFormBox').scrollIntoView({ behavior: 'smooth' });
 }
 
-async function postJsonOrThrow(url, method, payload) {
+async function sendRelationRequest(url, method, payload) {
     const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
     });
-    const data = await res.json().catch(() => ({}));
+    const text = await res.text();
+    let data = {};
+    try {
+        data = text ? JSON.parse(text) : {};
+    } catch (_) {
+        data = { raw: text };
+    }
+    console.log('[Relation API]', method, url, 'status:', res.status, 'response:', data);
     if (!res.ok) {
-        throw new Error(data.error || ('בקשה נכשלה עם קוד ' + res.status));
+        throw new Error(data.error || data.message || ('קוד שגיאה ' + res.status));
     }
     return data;
 }
@@ -95,23 +108,23 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
 
     try {
         if (relType === 'father' || relType === 'mother') {
-            await postJsonOrThrow('/api/trees/' + currentTreeId + '/relationships', 'POST', {
+            await sendRelationRequest('/api/trees/' + currentTreeId + '/relationships', 'POST', {
                 parent_id: otherPersonId,
                 child_id: targetId
             });
             if (targetGen === 0 && typeof shiftAllDownExcept === 'function') {
                 await shiftAllDownExcept(otherPersonId);
             } else {
-                await postJsonOrThrow('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+                await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
                     manual_gen: targetGen - 1
                 });
             }
         } else if (relType === 'son' || relType === 'daughter' || relType === 'child') {
-            await postJsonOrThrow('/api/trees/' + currentTreeId + '/relationships', 'POST', {
+            await sendRelationRequest('/api/trees/' + currentTreeId + '/relationships', 'POST', {
                 parent_id: targetId,
                 child_id: otherPersonId
             });
-            await postJsonOrThrow('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+            await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
                 manual_gen: targetGen + 1
             });
         } else if (relType === 'brother' || relType === 'sister') {
@@ -122,7 +135,7 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
             if (parents.length === 0) {
                 alert('לאדם זה עדיין לא הוגדרו הורים, ולכן לא ניתן לקשר אחים אוטומטית.');
             } else if (parents.length === 1) {
-                await postJsonOrThrow('/api/trees/' + currentTreeId + '/relationships', 'POST', {
+                await sendRelationRequest('/api/trees/' + currentTreeId + '/relationships', 'POST', {
                     parent_id: parents[0],
                     child_id: otherPersonId
                 });
@@ -136,31 +149,31 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
                 );
                 const selected = choice === '1' ? [parents[0]] : (choice === '2' ? [parents[1]] : parents);
                 for (const pid of selected) {
-                    await postJsonOrThrow('/api/trees/' + currentTreeId + '/relationships', 'POST', {
+                    await sendRelationRequest('/api/trees/' + currentTreeId + '/relationships', 'POST', {
                         parent_id: pid,
                         child_id: otherPersonId
                     });
                 }
             }
 
-            await postJsonOrThrow('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+            await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
                 manual_gen: targetGen
             });
         } else if (relType === 'spouse_married' || relType === 'spouse_divorced') {
             const status = relType === 'spouse_divorced' ? 'divorced' : 'married';
-            await postJsonOrThrow('/api/trees/' + currentTreeId + '/unions', 'POST', {
+            await sendRelationRequest('/api/trees/' + currentTreeId + '/unions', 'POST', {
                 partner_1_id: targetId,
                 partner_2_id: otherPersonId,
                 union_status: status
             });
-            await postJsonOrThrow('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+            await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
                 manual_gen: targetGen
             });
         }
         return true;
     } catch (err) {
-        console.error('שגיאה ביצירת קשר:', err);
-        alert('האדם נשמר, אך אירעה שגיאה בחיבור הקשר: ' + err.message);
+        console.error('שגיאה בחיבור הקשר:', err);
+        alert('האדם נשמר, אך החיבור נכשל: ' + err.message);
         return false;
     }
 }
