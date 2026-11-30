@@ -1,9 +1,21 @@
+function normalizeEntityId(id) {
+    if (id === null || id === undefined || id === '') return null;
+    if (typeof id === 'number' && Number.isFinite(id)) return id;
+    const str = String(id).trim();
+    if (!str) return null;
+    if (/^\d+$/.test(str)) return Number(str);
+    return str;
+}
+
 function openContextMenu(e, personId) {
     if (e && typeof e.preventDefault === 'function') {
         e.preventDefault();
     }
-    contextTargetPersonId = personId;
-    const p = (typeof currentPeopleMap === 'object' && currentPeopleMap) ? currentPeopleMap[personId] : null;
+    contextTargetPersonId = normalizeEntityId(personId);
+    const p = (typeof currentPeopleMap === 'object' && currentPeopleMap)
+        ? currentPeopleMap[contextTargetPersonId] || currentPeopleMap[personId]
+        : null;
+
     const headerEl = document.getElementById('ctxHeader');
     if (headerEl) {
         const nameText = p
@@ -23,8 +35,12 @@ function openContextMenu(e, personId) {
 }
 
 function startRelativeAdd(relType) {
-    const target = (typeof currentPeopleMap === 'object' && currentPeopleMap) ? currentPeopleMap[contextTargetPersonId] : null;
-    if (!target) {
+    const targetId = normalizeEntityId(contextTargetPersonId);
+    const target = (typeof currentPeopleMap === 'object' && currentPeopleMap && targetId !== null)
+        ? (currentPeopleMap[targetId] || currentPeopleMap[contextTargetPersonId])
+        : null;
+
+    if (!target || targetId === null) {
         alert('לא נבחר אדם יעד לחיבור.');
         return;
     }
@@ -32,16 +48,19 @@ function startRelativeAdd(relType) {
     if (typeof cancelEdit === 'function') {
         cancelEdit();
     }
+
     pendingRelation = {
         type: relType,
-        targetId: contextTargetPersonId
+        targetId: targetId
     };
+
+    console.log('[pendingRelation set]', pendingRelation);
 
     const sel = document.getElementById('existingPersonSelect');
     if (sel) {
         sel.innerHTML = '<option value="">-- בחרי אדם קיים מהאילן --</option>';
         Object.values(currentPeopleMap).forEach(p => {
-            if (String(p.person_id) !== String(contextTargetPersonId)) {
+            if (String(p.person_id) !== String(targetId)) {
                 const label = typeof formatFullName === 'function' ? formatFullName(p) : (p.first_name || '');
                 sel.innerHTML += '<option value="' + p.person_id + '">' + label + '</option>';
             }
@@ -101,6 +120,7 @@ function startRelativeAdd(relType) {
 }
 
 async function sendRelationRequest(url, method, payload) {
+    console.log('[Relation API ->]', method, url, 'payload:', payload);
     const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -113,24 +133,38 @@ async function sendRelationRequest(url, method, payload) {
     } catch (_) {
         data = { raw: text };
     }
+    console.log('[Relation API <-]', method, url, 'status:', res.status, 'response:', data);
     if (!res.ok) {
         throw new Error(data.error || data.message || ('קוד שגיאה ' + res.status));
     }
     return data;
 }
 
-async function applyRelationBetween(relType, targetId, otherPersonId) {
-    if (!currentTreeId || !targetId || !otherPersonId) {
-        alert('חסרים נתונים לחיבור הקשר (אילן או מזהי אנשים).');
+async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
+    const treeId = normalizeEntityId(currentTreeId);
+    const targetId = normalizeEntityId(rawTargetId);
+    const otherPersonId = normalizeEntityId(rawOtherPersonId);
+
+    console.log('[applyRelationBetween]', { relType, treeId, targetId, otherPersonId });
+
+    if (!treeId || targetId === null || otherPersonId === null) {
+        alert('חסרים נתונים תקינים לחיבור הקשר (אילן או מזהי אנשים).');
+        return false;
+    }
+
+    if (String(targetId) === String(otherPersonId)) {
+        alert('לא ניתן לחבר אדם אל עצמו.');
         return false;
     }
 
     const genMap = (typeof lastComputedGen === 'object' && lastComputedGen) ? lastComputedGen : {};
-    const targetGen = typeof genMap[targetId] === 'number' ? genMap[targetId] : 0;
+    const targetGen = typeof genMap[targetId] === 'number'
+        ? genMap[targetId]
+        : (typeof genMap[String(targetId)] === 'number' ? genMap[String(targetId)] : 0);
 
     try {
         if (relType === 'father' || relType === 'mother') {
-            await sendRelationRequest('/api/trees/' + currentTreeId + '/relationships', 'POST', {
+            await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
                 parent_id: otherPersonId,
                 child_id: targetId
             });
@@ -142,7 +176,7 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
                 });
             }
         } else if (relType === 'son' || relType === 'daughter' || relType === 'child') {
-            await sendRelationRequest('/api/trees/' + currentTreeId + '/relationships', 'POST', {
+            await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
                 parent_id: targetId,
                 child_id: otherPersonId
             });
@@ -153,12 +187,12 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
             const rels = Array.isArray(currentRelationships) ? currentRelationships : [];
             const parents = rels
                 .filter(r => String(r.child_id) === String(targetId))
-                .map(r => r.parent_id);
+                .map(r => normalizeEntityId(r.parent_id));
 
             if (parents.length === 0) {
                 alert('לאדם זה עדיין לא הוגדרו הורים, ולכן לא ניתן לקשר אחים אוטומטית.');
             } else if (parents.length === 1) {
-                await sendRelationRequest('/api/trees/' + currentTreeId + '/relationships', 'POST', {
+                await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
                     parent_id: parents[0],
                     child_id: otherPersonId
                 });
@@ -174,7 +208,7 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
                 );
                 const selected = choice === '1' ? [parents[0]] : (choice === '2' ? [parents[1]] : parents);
                 for (const pid of selected) {
-                    await sendRelationRequest('/api/trees/' + currentTreeId + '/relationships', 'POST', {
+                    await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
                         parent_id: pid,
                         child_id: otherPersonId
                     });
@@ -186,11 +220,13 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
             });
         } else if (relType === 'spouse_married' || relType === 'spouse_divorced') {
             const status = relType === 'spouse_divorced' ? 'divorced' : 'married';
-            await sendRelationRequest('/api/trees/' + currentTreeId + '/unions', 'POST', {
+            const unionPayload = {
                 partner_1_id: targetId,
                 partner_2_id: otherPersonId,
                 union_status: status
-            });
+            };
+            console.log('[Creating Union]', unionPayload, 'targetGen:', targetGen);
+            await sendRelationRequest('/api/trees/' + treeId + '/unions', 'POST', unionPayload);
             await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
                 manual_gen: targetGen
             });
@@ -206,7 +242,7 @@ async function applyRelationBetween(relType, targetId, otherPersonId) {
 
 async function linkExistingPerson() {
     const sel = document.getElementById('existingPersonSelect');
-    const existingId = sel ? sel.value : '';
+    const existingId = normalizeEntityId(sel ? sel.value : '');
     if (!existingId || !pendingRelation) return alert('נא לבחור אדם מהרשימה');
     const ok = await applyRelationBetween(pendingRelation.type, pendingRelation.targetId, existingId);
     if (ok) {
