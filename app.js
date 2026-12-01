@@ -6,6 +6,8 @@ let lastComputedGen = {};
 let pendingRelation = null;
 let contextTargetPersonId = null;
 window.activeSearchHighlightPersonId = null;
+window.editingPersonId = null;
+let isSavingPerson = false;
 
 function pickFirstDefined(obj, keys) {
     if (!obj || typeof obj !== 'object') return '';
@@ -121,7 +123,10 @@ async function searchAllTreesRemote(query, limit, signal) {
         fetchOptions.signal = signal;
     }
 
-    const res = await fetch('/api/people/search?' + params.toString(), fetchOptions);
+    let res = await fetch('/api/people/search?' + params.toString(), fetchOptions);
+    if (res.status === 404) {
+        res = await fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=' + encodeURIComponent(maxResults), fetchOptions);
+    }
 
     if (res.status === 404) {
         return [];
@@ -208,71 +213,237 @@ async function selectSearchResult(item) {
     }
 }
 
-async function loadTreeData() {
-    if (!currentTreeId) return;
-
-    const workspaceEl = document.getElementById('workspace');
-    if (workspaceEl) {
-        workspaceEl.style.display = 'block';
-    }
-
-    const delTreeBtn = document.getElementById('btnDeleteTree');
-    if (delTreeBtn) {
-        delTreeBtn.style.display = 'inline-block';
-    }
-
+async function loadTreesList(selectedId) {
     const selectEl = document.getElementById('treeSelect');
-    const titleEl = document.getElementById('printTreeTitle');
-    if (titleEl && selectEl) {
-        const selectedOption = selectEl.options[selectEl.selectedIndex];
-        const treeName = selectedOption ? selectedOption.textContent : '';
-        titleEl.textContent = treeName ? ('🖼️ תרשים אילן היוחסין - ' + treeName) : '🖼️ תרשים אילן היוחסין';
-    }
+    if (!selectEl) return;
 
-    const url = '/api/trees/' + encodeURIComponent(currentTreeId) + '/full?t=' + Date.now();
-    const res = await fetch(url, { cache: 'no-store' });
-    const data = await res.json();
+    try {
+        const res = await fetch('/api/trees', { cache: 'no-store' });
+        const trees = await res.json();
+        if (!res.ok || !Array.isArray(trees)) return;
 
-    if (!res.ok) {
-        throw new Error(data.error || ('שגיאה בטעינת נתוני האילן (' + res.status + ')'));
-    }
+        selectEl.innerHTML = '<option value="">-- בחרי אילן קיים --</option>';
+        trees.forEach(function (tree) {
+            const opt = document.createElement('option');
+            opt.value = tree.tree_id;
+            opt.textContent = tree.title || ('אילן #' + tree.tree_id);
+            selectEl.appendChild(opt);
+        });
 
-    const peopleList = Array.isArray(data.people) ? data.people : [];
-    const nextPeopleMap = {};
-    peopleList.forEach(function (p) {
-        if (p && p.person_id !== undefined && p.person_id !== null) {
-            nextPeopleMap[String(p.person_id)] = p;
+        if (selectedId && trees.some(t => String(t.tree_id) === String(selectedId))) {
+            selectEl.value = String(selectedId);
+            currentTreeId = String(selectedId);
+            await loadTreeData();
+        } else if (trees.length > 0 && !currentTreeId) {
+            selectEl.value = String(trees[0].tree_id);
+            currentTreeId = String(trees[0].tree_id);
+            await loadTreeData();
         }
-    });
-
-    currentPeopleMap = nextPeopleMap;
-    currentRelationships = Array.isArray(data.relationships) ? data.relationships : [];
-    currentUnions = Array.isArray(data.unions) ? data.unions : [];
-
-    console.log('[loadTreeData] loaded:', {
-        treeId: currentTreeId,
-        peopleCount: peopleList.length,
-        relationshipsCount: currentRelationships.length,
-        unionsCount: currentUnions.length,
-        unions: currentUnions
-    });
-
-    renderCurrentTree();
-}
-
-function renderCurrentTree() {
-    const diagramEl = document.getElementById('treeDiagram');
-    if (!diagramEl) return;
-
-    if (typeof drawExactTree === 'function') {
-        diagramEl.innerHTML = drawExactTree(
-            currentPeopleMap || {},
-            currentRelationships || [],
-            currentUnions || []
-        );
-    }
-
-    if (window.activeSearchHighlightPersonId && typeof highlightSearchedCardInDom === 'function') {
-        highlightSearchedCardInDom(window.activeSearchHighlightPersonId);
+    } catch (err) {
+        console.error('שגיאה בטעינת רשימת האילנות:', err);
     }
 }
+
+async function createNewTree() {
+    const emailEl = document.getElementById('userEmail');
+    const titleEl = document.getElementById('treeTitle');
+    const title = titleEl ? titleEl.value.trim() : '';
+    const email = emailEl ? emailEl.value.trim() : '';
+
+    if (!title) {
+        alert('נא להזין שם לאילן החדש');
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/trees', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: email || 'user@example.com',
+                title: title
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.error || ('שגיאה ביצירת אילן (' + res.status + ')'));
+        }
+
+        if (titleEl) titleEl.value = '';
+        await loadTreesList(data.tree_id);
+    } catch (err) {
+        console.error('שגיאה ביצירת אילן:', err);
+        alert('לא ניתן ליצור אילן חדש: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    }
+}
+
+async function deleteCurrentTree() {
+    if (!currentTreeId) return;
+    const confirmed = window.confirm('האם למחוק את האילן הנוכחי וכל הרשומות שבו? פעולה זו אינה ניתנת לביטול.');
+    if (!confirmed) return;
+
+    try {
+        const res = await fetch('/api/trees/' + encodeURIComponent(currentTreeId), {
+            method: 'DELETE'
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.error || ('שגיאה במחיקת האילן (' + res.status + ')'));
+        }
+
+        currentTreeId = null;
+        currentPeopleMap = {};
+        currentRelationships = [];
+        currentUnions = [];
+        const workspaceEl = document.getElementById('workspace');
+        if (workspaceEl) workspaceEl.style.display = 'none';
+        const delBtn = document.getElementById('btnDeleteTree');
+        if (delBtn) delBtn.style.display = 'none';
+
+        await loadTreesList();
+    } catch (err) {
+        console.error('שגיאה במחיקת אילן:', err);
+        alert('לא ניתן למחוק את האילן: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    }
+}
+
+function getPersonFormPayload() {
+    const firstName = (document.getElementById('firstName')?.value || '').trim();
+    const lastName = (document.getElementById('lastName')?.value || '').trim();
+    const maidenName = (document.getElementById('maidenName')?.value || '').trim();
+    const gender = document.getElementById('gender')?.value || 'unknown';
+    const occupation = (document.getElementById('occupation')?.value || '').trim();
+    const birthDateApprox = (document.getElementById('birthApprox')?.value || '').trim();
+    const birthPlace = (document.getElementById('birthPlace')?.value || '').trim();
+    const isDeceased = Boolean(document.getElementById('isDeceased')?.checked);
+    const deathType = document.getElementById('deathType')?.value || 'regular';
+    const deathDateApprox = (document.getElementById('deathApprox')?.value || '').trim();
+    const burialPlace = (document.getElementById('burialPlace')?.value || '').trim();
+    const link1 = (document.getElementById('link1')?.value || '').trim();
+    const link2 = (document.getElementById('link2')?.value || '').trim();
+    const notes = (document.getElementById('personNotes')?.value || '').trim();
+
+    return {
+        first_name: firstName,
+        last_name: lastName || null,
+        maiden_name: maidenName || null,
+        gender: gender,
+        occupation: occupation || null,
+        birth_date_approx: birthDateApprox || null,
+        birth_place: birthPlace || null,
+        is_living: !isDeceased,
+        death_type: isDeceased ? deathType : 'regular',
+        death_date_approx: isDeceased ? (deathDateApprox || null) : null,
+        burial_place: isDeceased ? (burialPlace || null) : null,
+        link_1: link1 || null,
+        link_2: link2 || null,
+        notes: notes || null
+    };
+}
+
+function resetPersonForm() {
+    window.editingPersonId = null;
+    pendingRelation = null;
+
+    const idsToClear = [
+        'firstName', 'lastName', 'maidenName', 'occupation',
+        'birthApprox', 'birthPlace', 'deathApprox', 'burialPlace',
+        'link1', 'link2', 'personNotes'
+    ];
+    idsToClear.forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+
+    const genderEl = document.getElementById('gender');
+    if (genderEl) genderEl.value = 'male';
+
+    const deceasedEl = document.getElementById('isDeceased');
+    if (deceasedEl) deceasedEl.checked = false;
+
+    const deathContainer = document.getElementById('deathFieldContainer');
+    if (deathContainer) deathContainer.style.display = 'none';
+
+    const deathTypeEl = document.getElementById('deathType');
+    if (deathTypeEl) deathTypeEl.value = 'regular';
+
+    const existingBox = document.getElementById('existingPersonBox');
+    if (existingBox) existingBox.style.display = 'none';
+
+    const formTitle = document.getElementById('formTitle');
+    if (formTitle) formTitle.textContent = '2. הוספת אדם לאילן';
+
+    const addBtn = document.getElementById('btnAddPerson');
+    if (addBtn) addBtn.textContent = '+ הוסף אדם לאילן';
+
+    const cancelBtn = document.getElementById('btnCancelEdit');
+    if (cancelBtn) cancelBtn.style.display = 'none';
+
+    const delEditBtn = document.getElementById('btnDeleteEditingPerson');
+    if (delEditBtn) delEditBtn.style.display = 'none';
+}
+
+function cancelEdit() {
+    resetPersonForm();
+}
+
+function startEditPerson(personId) {
+    const p = currentPeopleMap[String(personId)];
+    if (!p) return;
+
+    window.editingPersonId = String(personId);
+    pendingRelation = null;
+
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val ?? '';
+    };
+
+    setVal('firstName', p.first_name);
+    setVal('lastName', p.last_name);
+    setVal('maidenName', p.maiden_name);
+    setVal('gender', p.gender || 'unknown');
+    setVal('occupation', p.occupation);
+    setVal('birthApprox', p.birth_date_approx);
+    setVal('birthPlace', p.birth_place);
+    setVal('deathType', p.death_type || 'regular');
+    setVal('deathApprox', p.death_date_approx);
+    setVal('burialPlace', p.burial_place);
+    setVal('link1', p.link_1);
+    setVal('link2', p.link_2);
+    setVal('personNotes', p.notes);
+
+    const isDec = p.is_living === false;
+    const decCheckbox = document.getElementById('isDeceased');
+    if (decCheckbox) decCheckbox.checked = isDec;
+
+    const deathContainer = document.getElementById('deathFieldContainer');
+    if (deathContainer) deathContainer.style.display = isDec ? 'block' : 'none';
+
+    const formTitle = document.getElementById('formTitle');
+    if (formTitle) formTitle.textContent = 'עריכת: ' + (typeof formatFullName === 'function' ? formatFullName(p) : (p.first_name || ''));
+
+    const addBtn = document.getElementById('btnAddPerson');
+    if (addBtn) addBtn.textContent = '💾 שמור שינויים';
+
+    const cancelBtn = document.getElementById('btnCancelEdit');
+    if (cancelBtn) cancelBtn.style.display = 'inline-block';
+
+    const delEditBtn = document.getElementById('btnDeleteEditingPerson');
+    if (delEditBtn) delEditBtn.style.display = 'inline-block';
+
+    const formBox = document.getElementById('personFormBox');
+    if (formBox) formBox.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function attachPendingRelation(newPersonId, relInfo) {
+    if (!relInfo || !relInfo.type || !relInfo.targetId || !currentTreeId) return;
+
+    const relType = relInfo.type;
+    const targetId = relInfo.targetId;
+
+    if (relType === 'spouse_married' || relType === 'spouse_divorced') {
+        const unionStatus = relType === 'spouse_divorced' ? 'divorced' : 'married';
+        const unionRes = await fetch('/api/trees/' + encodeURIComponent(currentTreeId) + '/unions', {
+            method: 'POST',
+            headers: { 'Content
