@@ -197,5 +197,58 @@ app.delete('/api/unions/:unionId', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+app.get('/api/search', async (req, res) => {
+    const rawQ = String(req.query.q || '').trim();
+    const limitNum = Math.min(Math.max(parseInt(req.query.limit, 10) || 25, 1), 100);
+
+    if (!rawQ) {
+        return res.json([]);
+    }
+
+    const pattern = '%' + rawQ + '%';
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawQ);
+
+    try {
+        const sql = `
+            SELECT
+                i.person_id,
+                i.tree_id,
+                t.title AS tree_title,
+                i.first_name,
+                i.last_name,
+                i.maiden_name,
+                i.gender,
+                i.occupation,
+                i.birth_date_approx,
+                i.birth_place
+            FROM individuals i
+            LEFT JOIN trees t ON t.tree_id = i.tree_id
+            WHERE
+                COALESCE(i.first_name, '') ILIKE $1
+                OR COALESCE(i.last_name, '') ILIKE $1
+                OR COALESCE(i.maiden_name, '') ILIKE $1
+                OR COALESCE(i.occupation, '') ILIKE $1
+                OR COALESCE(i.birth_place, '') ILIKE $1
+                OR CAST(i.person_id AS TEXT) ILIKE $1
+                ${isUuid ? 'OR i.person_id = $2::uuid' : ''}
+            ORDER BY
+                CASE
+                    WHEN LOWER(COALESCE(i.first_name, '') || ' ' || COALESCE(i.last_name, '')) = LOWER($3) THEN 0
+                    WHEN COALESCE(i.first_name, '') ILIKE $1 OR COALESCE(i.last_name, '') ILIKE $1 THEN 1
+                    ELSE 2
+                END,
+                i.created_at DESC
+            LIMIT ${limitNum}
+        `;
+
+        const params = isUuid ? [pattern, rawQ, rawQ] : [pattern, rawQ];
+        const result = await pool.query(sql, params);
+        res.json(result.rows);
+    } catch (err) {
+        console.error('שגיאה בחיפוש רשומות:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 const PORT = process.env.PORT || 10000;
 app.listen(PORT, '0.0.0.0', () => console.log('האפליקציה רצה בהצלחה!'));
