@@ -1,5 +1,6 @@
 let focusedPersonId = null;
 let extraEmptyRows = 0;
+let searchAbortController = null;
 
 function addExtraGenerationRow() {
     extraEmptyRows += 1;
@@ -81,6 +82,224 @@ function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
     return subMap;
 }
 
+function highlightSearchedCardInDom(personId) {
+    const pidStr = String(personId);
+    document.querySelectorAll('.node-card.search-matched').forEach(el => {
+        el.classList.remove('search-matched');
+    });
+
+    const targetCard = document.querySelector(`.node-card[data-person-id="${CSS.escape(pidStr)}"]`);
+    if (targetCard) {
+        targetCard.classList.add('search-matched');
+        targetCard.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+            inline: 'center'
+        });
+    }
+}
+
+function focusOnPersonCard(personId) {
+    const pidStr = String(personId);
+    activeSearchHighlightPersonId = pidStr;
+
+    if (focusedPersonId && currentPeopleMap && currentPeopleMap[pidStr]) {
+        const subset = getBranchSubset(
+            focusedPersonId,
+            currentPeopleMap,
+            currentRelationships || [],
+            currentUnions || []
+        );
+        if (!subset[pidStr]) {
+            resetBranchFocus();
+            return;
+        }
+    }
+
+    highlightSearchedCardInDom(pidStr);
+}
+
+function formatSearchResultLabel(item) {
+    const parts = [
+        item.first_name,
+        item.last_name,
+        item.maiden_name ? `(לפני נישואין: ${item.maiden_name})` : ''
+    ].filter(Boolean);
+
+    const mainText = parts.join(' ').trim() || `רשומה #${item.person_id}`;
+    const metaParts = [];
+    if (item.tree_id) metaParts.push(`אילן: ${item.tree_id}`);
+    metaParts.push(`מזהה: ${item.person_id}`);
+
+    return {
+        mainText,
+        metaText: metaParts.join(' · ')
+    };
+}
+
+function escapeSearchHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function initRecordSearchUI() {
+    const inputEl = document.getElementById('treeSearchInput');
+    const resultsEl = document.getElementById('treeSearchResults');
+    const clearBtn = document.getElementById('treeSearchClearBtn');
+
+    if (!inputEl || !resultsEl) return;
+
+    let debounceTimer = null;
+    let currentItems = [];
+    let selectedIndex = -1;
+
+    function closeDropdown() {
+        resultsEl.innerHTML = '';
+        resultsEl.classList.remove('is-open');
+        currentItems = [];
+        selectedIndex = -1;
+    }
+
+    function updateActiveOption(buttons) {
+        buttons.forEach((btn, idx) => {
+            const active = idx === selectedIndex;
+            btn.classList.toggle('is-active', active);
+            if (active) {
+                btn.scrollIntoView({ block: 'nearest' });
+            }
+        });
+    }
+
+    function renderDropdown(items) {
+        currentItems = items || [];
+        selectedIndex = -1;
+
+        if (!currentItems.length) {
+            resultsEl.innerHTML = '<div class="search-dropdown-empty">לא נמצאו תוצאות מתאימות</div>';
+            resultsEl.classList.add('is-open');
+            return;
+        }
+
+        resultsEl.innerHTML = currentItems.map((item, idx) => {
+            const { mainText, metaText } = formatSearchResultLabel(item);
+            return `
+                <button type="button" class="search-dropdown-item" data-search-idx="${idx}">
+                    <span class="search-item-main">${escapeSearchHtml(mainText)}</span>
+                    <span class="search-item-meta">${escapeSearchHtml(metaText)}</span>
+                </button>
+            `;
+        }).join('');
+
+        resultsEl.classList.add('is-open');
+    }
+
+    async function executeSearch() {
+        const query = inputEl.value.trim();
+        if (!query) {
+            closeDropdown();
+            return;
+        }
+
+        const localResults = typeof searchLoadedPeople === 'function'
+            ? searchLoadedPeople(query, 25)
+            : [];
+
+        renderDropdown(localResults);
+
+        if (searchAbortController) {
+            searchAbortController.abort();
+        }
+        searchAbortController = new AbortController();
+
+        try {
+            if (typeof searchAllTreesRemote === 'function' && typeof mergeSearchResults === 'function') {
+                const remoteResults = await searchAllTreesRemote(query, 25, searchAbortController.signal);
+                if (inputEl.value.trim() === query) {
+                    const merged = mergeSearchResults(localResults, remoteResults, 25);
+                    renderDropdown(merged);
+                }
+            }
+        } catch (err) {
+            if (err && err.name !== 'AbortError') {
+                console.warn('[Search] remote fallback:', err.message);
+            }
+        }
+    }
+
+    inputEl.addEventListener('input', () => {
+        if (clearBtn) {
+            clearBtn.style.display = inputEl.value.trim() ? 'inline-flex' : 'none';
+        }
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(executeSearch, 200);
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+        const buttons = resultsEl.querySelectorAll('.search-dropdown-item');
+        if (!buttons.length || !resultsEl.classList.contains('is-open')) {
+            if (e.key === 'Escape') closeDropdown();
+            return;
+        }
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            selectedIndex = (selectedIndex + 1) % buttons.length;
+            updateActiveOption(buttons);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            selectedIndex = (selectedIndex - 1 + buttons.length) % buttons.length;
+            updateActiveOption(buttons);
+        } else if (e.key === 'Enter' && selectedIndex >= 0) {
+            e.preventDefault();
+            buttons[selectedIndex].click();
+        } else if (e.key === 'Escape') {
+            closeDropdown();
+        }
+    });
+
+    resultsEl.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.search-dropdown-item');
+        if (!btn) return;
+        const idx = Number(btn.dataset.searchIdx);
+        const chosen = currentItems[idx];
+        if (!chosen) return;
+
+        const { mainText } = formatSearchResultLabel(chosen);
+        inputEl.value = mainText;
+        closeDropdown();
+
+        if (typeof selectSearchResult === 'function') {
+            await selectSearchResult(chosen);
+        }
+    });
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            inputEl.value = '';
+            clearBtn.style.display = 'none';
+            activeSearchHighlightPersonId = null;
+            document.querySelectorAll('.node-card.search-matched').forEach(el => {
+                el.classList.remove('search-matched');
+            });
+            closeDropdown();
+            inputEl.focus();
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (!inputEl.contains(e.target) && !resultsEl.contains(e.target) && (!clearBtn || !clearBtn.contains(e.target))) {
+            closeDropdown();
+        }
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    initRecordSearchUI();
+});
+
 function buildPersonCardHTML(p, x, y) {
     const isDeceased = p.is_living === false;
     let statusClass = '';
@@ -91,8 +310,10 @@ function buildPersonCardHTML(p, x, y) {
     }
     const genderClass = p.gender === 'female' ? 'female' : (p.gender === 'unknown' ? 'unknown-gender' : 'male');
     const focusRing = String(p.person_id) === String(focusedPersonId) ? 'outline: 3px solid #d97706;' : '';
+    const isSearched = activeSearchHighlightPersonId && String(p.person_id) === String(activeSearchHighlightPersonId);
+    const searchedClass = isSearched ? ' search-matched' : '';
 
-    return '<div onmouseenter="highlightConnections(\'' + p.person_id + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + p.person_id + '\')" oncontextmenu="openContextMenu(event, \'' + p.person_id + '\')" class="node-card ' + genderClass + ' ' + statusClass + '" style="left:' + x + 'px; top:' + y + 'px;' + focusRing + '">' +
+    return '<div data-person-id="' + escapeSearchHtml(p.person_id) + '" onmouseenter="highlightConnections(\'' + p.person_id + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + p.person_id + '\')" oncontextmenu="openContextMenu(event, \'' + p.person_id + '\')" class="node-card ' + genderClass + ' ' + statusClass + searchedClass + '" style="left:' + x + 'px; top:' + y + 'px;' + focusRing + '">' +
         '<div class="node-name">' + formatFullName(p) + '</div></div>';
 }
 
