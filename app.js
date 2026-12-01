@@ -374,7 +374,10 @@ function resetPersonForm() {
     if (formTitle) formTitle.textContent = '2. הוספת אדם לאילן';
 
     const addBtn = document.getElementById('btnAddPerson');
-    if (addBtn) addBtn.textContent = '+ הוסף אדם לאילן';
+    if (addBtn) {
+        addBtn.textContent = '+ הוסף אדם לאילן';
+        addBtn.style.background = '';
+    }
 
     const cancelBtn = document.getElementById('btnCancelEdit');
     if (cancelBtn) cancelBtn.style.display = 'none';
@@ -437,7 +440,11 @@ function startEditPerson(personId) {
 }
 
 async function attachPendingRelation(newPersonId, relInfo) {
-    if (!relInfo || !relInfo.type || !relInfo.targetId || !currentTreeId) return;
+    if (!relInfo || !relInfo.type || !relInfo.targetId || !currentTreeId) return false;
+
+    if (typeof applyRelationBetween === 'function') {
+        return await applyRelationBetween(relInfo.type, relInfo.targetId, newPersonId);
+    }
 
     const relType = relInfo.type;
     const targetId = relInfo.targetId;
@@ -457,7 +464,7 @@ async function attachPendingRelation(newPersonId, relInfo) {
             const errData = await unionRes.json().catch(function () { return {}; });
             throw new Error(errData.error || 'שגיאה ביצירת קשר זוגיות');
         }
-        return;
+        return true;
     }
 
     let parentId = null;
@@ -493,6 +500,7 @@ async function attachPendingRelation(newPersonId, relInfo) {
             throw new Error(errData.error || 'שגיאה ביצירת קשר הורה-ילד');
         }
     }
+    return true;
 }
 
 async function handleSavePerson() {
@@ -673,6 +681,11 @@ document.addEventListener('DOMContentLoaded', function () {
     const addPersonBtn = document.getElementById('btnAddPerson');
     if (addPersonBtn) {
         addPersonBtn.addEventListener('click', handleSavePerson);
+    }
+
+    const linkExistingBtn = document.getElementById('btnLinkExisting');
+    if (linkExistingBtn && typeof linkExistingPerson === 'function') {
+        linkExistingBtn.addEventListener('click', linkExistingPerson);
     }
 
     const cancelEditBtn = document.getElementById('btnCancelEdit');
