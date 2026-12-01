@@ -1,6 +1,5 @@
 let focusedPersonId = null;
 let extraEmptyRows = 0;
-let activeSearchHighlightPersonId = null;
 let searchAbortController = null;
 
 function addExtraGenerationRow() {
@@ -110,7 +109,7 @@ function highlightSearchedCardInDom(personId) {
 
 function focusOnPersonCard(personId) {
     const pidStr = String(personId);
-    activeSearchHighlightPersonId = pidStr;
+    window.activeSearchHighlightPersonId = pidStr;
 
     if (focusedPersonId && typeof currentPeopleMap === 'object' && currentPeopleMap[pidStr]) {
         const subset = getBranchSubset(
@@ -281,7 +280,7 @@ function initRecordSearchUI() {
         clearBtn.addEventListener('click', () => {
             inputEl.value = '';
             clearBtn.style.display = 'none';
-            activeSearchHighlightPersonId = null;
+            window.activeSearchHighlightPersonId = null;
             document.querySelectorAll('.node-card.search-matched').forEach(el => {
                 el.classList.remove('search-matched');
             });
@@ -311,7 +310,7 @@ function buildPersonCardHTML(p, x, y) {
     }
     const genderClass = p.gender === 'female' ? 'female' : (p.gender === 'unknown' ? 'unknown-gender' : 'male');
     const focusRing = String(p.person_id) === String(focusedPersonId) ? 'outline: 3px solid #d97706;' : '';
-    const isSearched = activeSearchHighlightPersonId && String(p.person_id) === String(activeSearchHighlightPersonId);
+    const isSearched = window.activeSearchHighlightPersonId && String(p.person_id) === String(window.activeSearchHighlightPersonId);
     const searchedClass = isSearched ? ' search-matched' : '';
 
     return '<div data-person-id="' + escapeSearchHtml(p.person_id) + '" onmouseenter="highlightConnections(\'' + p.person_id + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + p.person_id + '\')" oncontextmenu="openContextMenu(event, \'' + p.person_id + '\')" class="node-card ' + genderClass + ' ' + statusClass + searchedClass + '" style="left:' + x + 'px; top:' + y + 'px;' + focusRing + '">' +
