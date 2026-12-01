@@ -127,6 +127,102 @@ function focusOnPersonCard(personId) {
     highlightSearchedCardInDom(pidStr);
 }
 
+function searchLoadedPeople(query, limit = 25) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q || typeof currentPeopleMap !== 'object' || !currentPeopleMap) return [];
+
+    const activeTreeId = typeof currentTreeId !== 'undefined' ? currentTreeId : null;
+    const matches = [];
+
+    for (const p of Object.values(currentPeopleMap)) {
+        if (!p) continue;
+        const fields = [
+            p.first_name,
+            p.last_name,
+            p.maiden_name,
+            p.occupation,
+            p.birth_place,
+            p.person_id
+        ]
+            .filter(Boolean)
+            .map(v => String(v).toLowerCase());
+
+        if (fields.some(f => f.includes(q))) {
+            matches.push({
+                person_id: p.person_id,
+                tree_id: p.tree_id || activeTreeId,
+                first_name: p.first_name,
+                last_name: p.last_name,
+                maiden_name: p.maiden_name,
+                gender: p.gender,
+                occupation: p.occupation,
+                birth_date_approx: p.birth_date_approx,
+                birth_place: p.birth_place
+            });
+            if (matches.length >= limit) break;
+        }
+    }
+
+    return matches;
+}
+
+async function searchAllTreesRemote(query, limit = 25, signal) {
+    const q = String(query || '').trim();
+    if (!q) return [];
+
+    const url = `/api/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}`;
+    const res = await fetch(url, { signal });
+    if (!res.ok) {
+        throw new Error(`שגיאת חיפוש מהשרת (${res.status})`);
+    }
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+}
+
+function mergeSearchResults(localResults = [], remoteResults = [], limit = 25) {
+    const seen = new Set();
+    const merged = [];
+
+    for (const item of [...localResults, ...remoteResults]) {
+        if (!item || item.person_id === undefined || item.person_id === null) continue;
+        const key = `${String(item.tree_id ?? '')}::${String(item.person_id)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+        if (merged.length >= limit) break;
+    }
+
+    return merged;
+}
+
+async function selectSearchResult(chosen) {
+    if (!chosen || chosen.person_id === undefined || chosen.person_id === null) return;
+
+    const targetPersonId = String(chosen.person_id);
+    const targetTreeId = chosen.tree_id ? String(chosen.tree_id) : null;
+    const activeTreeId = (typeof currentTreeId !== 'undefined' && currentTreeId !== null)
+        ? String(currentTreeId)
+        : null;
+
+    if (targetTreeId && targetTreeId !== activeTreeId) {
+        if (typeof currentTreeId !== 'undefined') {
+            currentTreeId = targetTreeId;
+        }
+        const treeSelect = document.getElementById('treeSelect');
+        if (treeSelect && Array.from(treeSelect.options).some(opt => String(opt.value) === targetTreeId)) {
+            treeSelect.value = targetTreeId;
+        }
+        window.activeSearchHighlightPersonId = targetPersonId;
+        if (typeof loadTreeData === 'function') {
+            await loadTreeData();
+        }
+        highlightSearchedCardInDom(targetPersonId);
+        return;
+    }
+
+    focusOnPersonCard(targetPersonId);
+}
+
 function formatSearchResultLabel(item) {
     const parts = [
         item.first_name,
@@ -136,8 +232,9 @@ function formatSearchResultLabel(item) {
 
     const mainText = parts.join(' ').trim() || `רשומה #${item.person_id}`;
     const metaParts = [];
-    if (item.tree_id) metaParts.push(`אילן: ${item.tree_id}`);
-    metaParts.push(`מזהה: ${item.person_id}`);
+    if (item.tree_title) metaParts.push(`אילן: ${item.tree_title}`);
+    else if (item.tree_id) metaParts.push(`אילן: ${item.tree_id}`);
+    if (item.occupation) metaParts.push(item.occupation);
 
     return {
         mainText,
@@ -368,74 +465,3 @@ function drawExactTree(allPeopleMap, relationships, unionsList) {
         if (pIds.length === 0) return 999999;
         if (pIds.length >= 2) return (pos[pIds.at(0)].x + pos[pIds.at(1)].x + cardW) / 2;
         return pos[pIds.at(0)].x + cardW / 2;
-    }
-
-    const genValues = Object.values(gen);
-    const maxGenIndex = (genValues.length > 0 ? Math.max(...genValues, 0) : 0) + extraEmptyRows;
-
-    for (let g = 0; g <= maxGenIndex; g++) {
-        const ids = byGen[g] || [];
-        const ordered = [];
-        const sortedIds = [...ids].sort((a, b) => {
-            const ax = getAnchorX(a), bx = getAnchorX(b);
-            if (ax !== bx) return ax - bx;
-            return safeUnions.filter(u => u.partner_1_id === b || u.partner_2_id === b).length -
-                   safeUnions.filter(u => u.partner_1_id === a || u.partner_2_id === a).length;
-        });
-
-        sortedIds.forEach(id => {
-            if (globalPlaced.has(id)) return;
-            const myUnions = safeUnions.filter(u =>
-                (u.partner_1_id === id || u.partner_2_id === id) &&
-                peopleMap[u.partner_1_id] &&
-                peopleMap[u.partner_2_id]
-            );
-            const divorced = [...new Set(myUnions.filter(u => u.union_status === 'divorced').map(u => u.partner_1_id === id ? u.partner_2_id : u.partner_1_id))];
-            const married = [...new Set(myUnions.filter(u => u.union_status !== 'divorced').map(u => u.partner_1_id === id ? u.partner_2_id : u.partner_1_id))];
-
-            divorced.forEach(did => {
-                if (ids.includes(did) && !globalPlaced.has(did)) {
-                    ordered.push(did);
-                    globalPlaced.add(did);
-                }
-            });
-            if (!globalPlaced.has(id)) {
-                ordered.push(id);
-                globalPlaced.add(id);
-            }
-            married.forEach(mid => {
-                if (ids.includes(mid) && !globalPlaced.has(mid)) {
-                    ordered.push(mid);
-                    globalPlaced.add(mid);
-                }
-            });
-        });
-
-        const rowW = ordered.length * cardW + Math.max(0, ordered.length - 1) * gapX;
-        if (rowW + labelW + 100 > maxW) maxW = rowW + labelW + 100;
-        ordered.forEach((id, idx) => {
-            pos[id] = { x: 40 + idx * (cardW + gapX), y: 24 + g * rowStepY, rowW };
-        });
-    }
-
-    const contentAreaW = maxW - labelW - 40;
-    Object.values(pos).forEach(p => { p.x += (contentAreaW - p.rowW) / 2; });
-    const totalRows = maxGenIndex + 1;
-    const totalH = totalRows * rowStepY + 20;
-
-    let bandsHtml = '';
-    for (let g = 0; g < totalRows; g++) {
-        const bandTop = g * rowStepY;
-        const bg = g % 2 === 0 ? '#f8fafc' : '#ffffff';
-        bandsHtml += '<div class="gen-band" style="top:' + bandTop + 'px; height:' + rowStepY + 'px; width:' + maxW + 'px; background:' + bg + ';">' +
-            '<div class="gen-label">דור ' + (g + 1) + '</div></div>';
-    }
-
-    const svg = renderTreeSvg(maxW, totalH, pos, cardW, cardH, safeUnions, parentsByChild);
-    const cardsHtml = normalizedPeople
-        .filter(p => pos[p.person_id])
-        .map(p => buildPersonCardHTML(p, pos[p.person_id].x, pos[p.person_id].y))
-        .join('');
-
-    return '<div class="svg-board" style="width:' + maxW + 'px; height:' + totalH + 'px;">' + bandsHtml + svg + cardsHtml + '</div>';
-}
