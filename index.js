@@ -115,10 +115,26 @@ app.patch('/api/individuals/:personId/gen', async (req, res) => {
 });
 
 app.delete('/api/individuals/:personId', async (req, res) => {
+    const client = await pool.connect();
     try {
-        await pool.query('DELETE FROM individuals WHERE person_id = $1', [req.params.personId]);
+        await client.query('BEGIN');
+        await client.query(
+            'DELETE FROM parent_child_relationships WHERE parent_id = $1 OR child_id = $1',
+            [req.params.personId]
+        );
+        await client.query(
+            'DELETE FROM unions WHERE partner_1_id = $1 OR partner_2_id = $1',
+            [req.params.personId]
+        );
+        await client.query('DELETE FROM individuals WHERE person_id = $1', [req.params.personId]);
+        await client.query('COMMIT');
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) {
+        await client.query('ROLLBACK');
+        res.status(500).json({ error: err.message });
+    } finally {
+        client.release();
+    }
 });
 
 app.post('/api/trees/:treeId/relationships', async (req, res) => {
@@ -137,7 +153,27 @@ app.delete('/api/trees/:treeId/relationships', async (req, res) => {
     const { treeId } = req.params;
     const { parent_id, child_id } = req.body;
     try {
-        await pool.query('DELETE FROM parent_child_relationships WHERE tree_id = $1 AND parent_id = $2 AND child_id = $3', [treeId, parent_id, child_id]);
+        await pool.query(
+            'DELETE FROM parent_child_relationships WHERE tree_id = $1 AND parent_id = $2 AND child_id = $3',
+            [treeId, parent_id, child_id]
+        );
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.delete('/api/trees/:treeId/relationships/:relationshipId', async (req, res) => {
+    const { treeId, relationshipId } = req.params;
+    try {
+        const relCheck = await pool.query(
+            'SELECT column_name FROM information_schema.columns WHERE table_name = $1 AND column_name = $2',
+            ['parent_child_relationships', 'relationship_id']
+        );
+        if (relCheck.rows.length > 0) {
+            await pool.query(
+                'DELETE FROM parent_child_relationships WHERE tree_id = $1 AND relationship_id = $2',
+                [treeId, relationshipId]
+            );
+        }
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
