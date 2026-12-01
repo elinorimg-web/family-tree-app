@@ -5,7 +5,7 @@ let currentUnions = [];
 let lastComputedGen = {};
 let pendingRelation = null;
 let contextTargetPersonId = null;
-let activeSearchHighlightPersonId = null;
+window.activeSearchHighlightPersonId = null;
 
 function pickFirstDefined(obj, keys) {
     if (!obj || typeof obj !== 'object') return '';
@@ -272,7 +272,7 @@ function renderCurrentTree() {
         );
     }
 
-    if (activeSearchHighlightPersonId && typeof highlightSearchedCardInDom === 'function') {
-        highlightSearchedCardInDom(activeSearchHighlightPersonId);
+    if (window.activeSearchHighlightPersonId && typeof highlightSearchedCardInDom === 'function') {
+        highlightSearchedCardInDom(window.activeSearchHighlightPersonId);
     }
 }
