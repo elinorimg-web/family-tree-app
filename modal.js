@@ -10,6 +10,65 @@ function formatFullName(p) {
     return full;
 }
 
+async function deletePersonFromModal(personId) {
+    const pid = personId || modalTargetPersonId;
+    if (!pid) return;
+
+    const p = currentPeopleMap[pid];
+    const displayName = p ? formatFullName(p) : ('רשומה #' + pid);
+
+    const confirmed = window.confirm(
+        'האם את בטוחה שברצונך למחוק את הרשומה "' + displayName + '"? פעולה זו אינה ניתנת לביטול.'
+    );
+    if (!confirmed) return;
+
+    try {
+        const res = await fetch('/api/individuals/' + encodeURIComponent(pid), {
+            method: 'DELETE'
+        });
+
+        let data = {};
+        try {
+            data = await res.json();
+        } catch (_) {
+            data = {};
+        }
+
+        if (!res.ok) {
+            throw new Error(data.error || ('שגיאה במחיקת הרשומה (' + res.status + ')'));
+        }
+
+        if (window.activeSearchHighlightPersonId && String(window.activeSearchHighlightPersonId) === String(pid)) {
+            window.activeSearchHighlightPersonId = null;
+        }
+
+        if (typeof editingPersonId !== 'undefined' && String(editingPersonId) === String(pid)) {
+            if (typeof cancelEdit === 'function') {
+                cancelEdit();
+            }
+        }
+
+        if (modalTargetPersonId === pid) {
+            modalTargetPersonId = null;
+        }
+
+        const bioModal = document.getElementById('bioModal');
+        if (bioModal) {
+            bioModal.style.display = 'none';
+        }
+
+        if (typeof loadTreeData === 'function') {
+            await loadTreeData();
+        } else if (typeof renderCurrentTree === 'function') {
+            delete currentPeopleMap[pid];
+            renderCurrentTree();
+        }
+    } catch (err) {
+        console.error('שגיאה במחיקת אדם:', err);
+        alert('לא ניתן היה למחוק את הרשומה: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    }
+}
+
 function showPersonDetails(personId) {
     const p = currentPeopleMap[personId];
     if (!p) return;
@@ -42,6 +101,24 @@ function showPersonDetails(personId) {
     if (p.notes) lines.push('\nהערות וסיפור חיים:\n' + p.notes);
 
     document.getElementById('bioContent').textContent = lines.join('\n');
+
+    const actionsEl = document.getElementById('bioActions');
+    let deleteBtn = document.getElementById('btnDeleteFromBio');
+    if (!deleteBtn && actionsEl) {
+        deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.id = 'btnDeleteFromBio';
+        deleteBtn.textContent = '🗑️ מחק רשומה';
+        deleteBtn.style.background = '#dc2626';
+        deleteBtn.style.marginRight = 'auto';
+        actionsEl.insertBefore(deleteBtn, actionsEl.firstChild);
+    }
+
+    if (deleteBtn) {
+        deleteBtn.onclick = function () {
+            deletePersonFromModal(personId);
+        };
+    }
 
     const editBtn = document.getElementById('btnEditFromBio');
     if (editBtn) {
