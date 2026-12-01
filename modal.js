@@ -1,4 +1,5 @@
 let modalTargetPersonId = null;
+let isDeletingPerson = false;
 
 function formatFullName(p) {
     if (!p) return '';
@@ -11,6 +12,8 @@ function formatFullName(p) {
 }
 
 async function deletePersonFromModal(personId) {
+    if (isDeletingPerson) return;
+
     const pid = personId || modalTargetPersonId;
     if (!pid) return;
 
@@ -21,6 +24,10 @@ async function deletePersonFromModal(personId) {
         'האם את בטוחה שברצונך למחוק את הרשומה "' + displayName + '"? פעולה זו אינה ניתנת לביטול.'
     );
     if (!confirmed) return;
+
+    isDeletingPerson = true;
+    const deleteBtn = document.getElementById('btnDeleteFromBio');
+    if (deleteBtn) deleteBtn.disabled = true;
 
     try {
         const res = await fetch('/api/individuals/' + encodeURIComponent(pid), {
@@ -66,6 +73,9 @@ async function deletePersonFromModal(personId) {
     } catch (err) {
         console.error('שגיאה במחיקת אדם:', err);
         alert('לא ניתן היה למחוק את הרשומה: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    } finally {
+        isDeletingPerson = false;
+        if (deleteBtn) deleteBtn.disabled = false;
     }
 }
 
@@ -115,6 +125,7 @@ function showPersonDetails(personId) {
     }
 
     if (deleteBtn) {
+        deleteBtn.disabled = isDeletingPerson;
         deleteBtn.onclick = function () {
             deletePersonFromModal(personId);
         };
