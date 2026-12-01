@@ -1,5 +1,6 @@
 let focusedPersonId = null;
 let extraEmptyRows = 0;
+let activeSearchHighlightPersonId = null;
 let searchAbortController = null;
 
 function addExtraGenerationRow() {
@@ -82,6 +83,14 @@ function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
     return subMap;
 }
 
+function escapeSearchHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
 function highlightSearchedCardInDom(personId) {
     const pidStr = String(personId);
     document.querySelectorAll('.node-card.search-matched').forEach(el => {
@@ -103,12 +112,12 @@ function focusOnPersonCard(personId) {
     const pidStr = String(personId);
     activeSearchHighlightPersonId = pidStr;
 
-    if (focusedPersonId && currentPeopleMap && currentPeopleMap[pidStr]) {
+    if (focusedPersonId && typeof currentPeopleMap === 'object' && currentPeopleMap[pidStr]) {
         const subset = getBranchSubset(
             focusedPersonId,
             currentPeopleMap,
-            currentRelationships || [],
-            currentUnions || []
+            typeof currentRelationships !== 'undefined' ? currentRelationships : [],
+            typeof currentUnions !== 'undefined' ? currentUnions : []
         );
         if (!subset[pidStr]) {
             resetBranchFocus();
@@ -135,14 +144,6 @@ function formatSearchResultLabel(item) {
         mainText,
         metaText: metaParts.join(' · ')
     };
-}
-
-function escapeSearchHtml(str) {
-    return String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
 }
 
 function initRecordSearchUI() {
