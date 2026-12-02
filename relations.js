@@ -556,4 +556,33 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
                 union_status: status
             };
             console.log('[Creating Union]', unionPayload, 'targetGen:', targetGen);
-            await sendRelationRequest('/api/trees/' + treeId + '/unions',
+            await sendRelationRequest('/api/trees/' + treeId + '/unions', 'POST', unionPayload);
+            await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+                manual_gen: targetGen
+            });
+        }
+
+        return true;
+    } catch (err) {
+        console.error('שגיאה בחיבור הקשר:', err);
+        alert('האדם נשמר, אך החיבור נכשל: ' + err.message);
+        return false;
+    }
+}
+
+async function linkExistingPerson() {
+    const sel = document.getElementById('existingPersonSelect');
+    const existingId = normalizeEntityId(sel ? sel.value : '');
+    if (!existingId || !pendingRelation) {
+        alert('נא לבחור אדם מהרשימה');
+        return;
+    }
+
+    const relType = pendingRelation.type;
+    const targetId = pendingRelation.targetId;
+    const ok = await applyRelationBetween(relType, targetId, existingId);
+    if (ok) {
+        if (typeof cancelEdit === 'function') cancelEdit();
+        if (typeof loadTreeData === 'function') await loadTreeData();
+    }
+}
