@@ -1,11 +1,10 @@
 let focusedPersonId = null;
+let extraEmptyRows = 0;
+let searchAbortController = null;
 
 function getSafePeopleMap() {
-    if (typeof currentPeopleMap !== 'undefined' && currentPeopleMap) {
+    if (typeof currentPeopleMap !== 'undefined' && currentPeopleMap && typeof currentPeopleMap === 'object') {
         return currentPeopleMap;
-    }
-    if (typeof peopleMap !== 'undefined' && peopleMap) {
-        return peopleMap;
     }
     return {};
 }
@@ -24,209 +23,549 @@ function getSafeUnions() {
     return [];
 }
 
-function escapeSearchHtml(str) {
-    return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-
-function normalizePerson(raw) {
-    if (!raw) return null;
-    const id = raw.person_id ?? raw.id;
-    if (id === undefined || id === null) return null;
-    return {
-        ...raw,
-        person_id: String(id),
-        first_name: raw.first_name || '',
-        last_name: raw.last_name || '',
-        maiden_name: raw.maiden_name || '',
-        gender: raw.gender || 'unknown',
-        is_living: raw.is_living !== undefined ? Boolean(raw.is_living) : true,
-        death_type: raw.death_type || 'regular',
-        manual_gen: raw.manual_gen !== undefined && raw.manual_gen !== null ? Number(raw.manual_gen) : null
-    };
-}
-
 function formatFullName(p) {
     if (!p) return '';
     const first = (p.first_name || '').trim();
     const last = (p.last_name || '').trim();
     const maiden = (p.maiden_name || '').trim();
-    const base = [first, last].filter(Boolean).join(' ');
-    if (maiden && maiden !== last) {
-        return `${base} (${maiden})`.trim();
+    const base = [first, last].filter(Boolean).join(' ').trim();
+    if (maiden) {
+        return base ? (base + ' (' + maiden + ')') : maiden;
     }
-    return base || `#${p.person_id}`;
+    return base || ('רשומה #' + (p.person_id ?? ''));
 }
 
-function formatLifeDates(p) {
-    if (!p) return '';
-    const birth = (p.birth_date_approx || '').trim();
-    if (p.is_living !== false) {
-        return birth ? `נ. ${birth}` : '';
+function addExtraGenerationRow() {
+    extraEmptyRows += 1;
+    if (typeof renderCurrentTree === 'function') {
+        renderCurrentTree();
     }
-    const death = (p.death_date_approx || '').trim();
-    if (birth && death) return `${birth} - ${death}`;
-    if (birth) return `נ. ${birth}`;
-    if (death) return `נפ. ${death}`;
-    return 'נפטר/ה';
 }
 
-function buildPersonCardHTML(p, x, y) {
-    const isFocused = focusedPersonId && String(focusedPersonId) === String(p.person_id);
-    const genderClass = p.gender === 'male' ? 'gender-male' : (p.gender === 'female' ? 'gender-female' : 'gender-unknown');
-    const deceasedClass = p.is_living === false ? 'is-deceased' : '';
-    const memorialClass = p.is_living === false && p.death_type === 'memorial' ? 'is-memorial' : '';
-    const focusClass = isFocused ? 'is-focused' : '';
-
-    const fullName = escapeSearchHtml(formatFullName(p));
-    const datesText = escapeSearchHtml(formatLifeDates(p));
-    const genBadge = p.manual_gen !== null && p.manual_gen !== undefined && !Number.isNaN(p.manual_gen)
-        ? `<span class="gen-tag" title="דור ידני">ד${p.manual_gen + 1}</span>`
-        : '';
-
-    return `
-        <div class="node-card ${genderClass} ${deceasedClass} ${memorialClass} ${focusClass}"
-             data-person-id="${escapeSearchHtml(p.person_id)}"
-             style="left:${Math.round(x)}px; top:${Math.round(y)}px;"
-             onclick="if(typeof handleCardClick === 'function'){ handleCardClick(event, '${escapeSearchHtml(p.person_id)}'); } else { showPersonDetails('${escapeSearchHtml(p.person_id)}'); }"
-             oncontextmenu="openContextMenu(event, '${escapeSearchHtml(p.person_id)}'); return false;">
-            <div class="node-header">
-                <span class="node-name">${fullName}</span>
-                ${genBadge}
-            </div>
-            ${datesText ? `<div class="node-dates">${datesText}</div>` : ''}
-        </div>
-    `;
+function focusOnBranch() {
+    focusedPersonId = typeof contextTargetPersonId !== 'undefined' ? contextTargetPersonId : null;
+    const menu = document.getElementById('contextMenu');
+    if (menu) menu.style.display = 'none';
+    const resetBtn = document.getElementById('btnResetFocus');
+    if (resetBtn) resetBtn.style.display = 'inline-block';
+    if (typeof renderCurrentTree === 'function') {
+        renderCurrentTree();
+    }
 }
 
-function renderTreeSvg(maxW, totalH, pos, cardW, cardH, safeUnions, parentsByChild) {
-    const lines = [];
+function resetBranchFocus() {
+    focusedPersonId = null;
+    const resetBtn = document.getElementById('btnResetFocus');
+    if (resetBtn) resetBtn.style.display = 'none';
+    if (typeof renderCurrentTree === 'function') {
+        renderCurrentTree();
+    }
+}
 
-    (safeUnions || []).forEach(function (u) {
-        const p1 = pos[String(u.partner_1_id)];
-        const p2 = pos[String(u.partner_2_id)];
-        if (!p1 || !p2) return;
+function highlightConnections(personId) {
+    const pidStr = String(personId);
+    document.querySelectorAll('.tree-edge').forEach(function (el) {
+        const linked = (el.dataset.nodes || '').split(',').map(function (s) { return s.trim(); });
+        const isLinked = linked.includes(pidStr);
+        el.style.opacity = isLinked ? '1' : '0.12';
+        if (isLinked) el.setAttribute('stroke-width', '3.5');
+    });
+}
 
-        const leftPos = p1.x <= p2.x ? p1 : p2;
-        const rightPos = p1.x <= p2.x ? p2 : p1;
+function clearHighlights() {
+    document.querySelectorAll('.tree-edge').forEach(function (el) {
+        el.style.opacity = '0.92';
+        el.setAttribute('stroke-width', '2.4');
+    });
+}
 
-        const x1 = leftPos.x + cardW;
-        const x2 = rightPos.x;
-        const y = leftPos.y + cardH / 2;
+function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
+    const rootStr = String(rootId);
+    const keep = new Set([rootStr]);
 
-        const isDivorced = u.union_status === 'divorced';
-        const strokeColor = isDivorced ? '#dc2626' : '#334155';
-        const dashAttr = isDivorced ? ' stroke-dasharray="6,4"' : '';
+    (relationships || []).forEach(function (r) {
+        if (String(r.child_id) === rootStr) keep.add(String(r.parent_id));
+    });
+    (unionsList || []).forEach(function (u) {
+        if (String(u.partner_1_id) === rootStr) keep.add(String(u.partner_2_id));
+        if (String(u.partner_2_id) === rootStr) keep.add(String(u.partner_1_id));
+    });
 
-        lines.push(
-            `<line class="tree-edge union-edge" x1="${Math.round(x1)}" y1="${Math.round(y)}" x2="${Math.round(x2)}" y2="${Math.round(y)}" stroke="${strokeColor}" stroke-width="2.2" opacity="0.92"${dashAttr} />`
+    let added = true;
+    while (added) {
+        added = false;
+        (relationships || []).forEach(function (r) {
+            const pId = String(r.parent_id);
+            const cId = String(r.child_id);
+            if (keep.has(pId) && !keep.has(cId)) {
+                keep.add(cId);
+                added = true;
+            }
+        });
+        (unionsList || []).forEach(function (u) {
+            const u1 = String(u.partner_1_id);
+            const u2 = String(u.partner_2_id);
+            if (keep.has(u1) && !keep.has(u2)) {
+                keep.add(u2);
+                added = true;
+            }
+            if (keep.has(u2) && !keep.has(u1)) {
+                keep.add(u1);
+                added = true;
+            }
+        });
+    }
+
+    const subMap = {};
+    Object.keys(peopleMap || {}).forEach(function (id) {
+        if (keep.has(String(id))) subMap[id] = peopleMap[id];
+    });
+    return subMap;
+}
+
+function escapeSearchHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function escapeCssAttr(str) {
+    return String(str ?? '').replace(/"/g, '\\"').replace(/\\/g, '\\\\');
+}
+
+function highlightSearchedCardInDom(personId) {
+    const pidStr = String(personId);
+    document.querySelectorAll('.node-card.search-matched').forEach(function (el) {
+        el.classList.remove('search-matched');
+    });
+
+    const targetCard = document.querySelector('.node-card[data-person-id="' + escapeCssAttr(pidStr) + '"]');
+    if (targetCard) {
+        targetCard.classList.add('search-matched');
+        targetCard.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+            inline: 'center'
+        });
+    }
+}
+
+function focusOnPersonCard(personId) {
+    const pidStr = String(personId);
+    window.activeSearchHighlightPersonId = pidStr;
+
+    const peopleMap = getSafePeopleMap();
+    if (focusedPersonId && peopleMap[pidStr]) {
+        const subset = getBranchSubset(
+            focusedPersonId,
+            peopleMap,
+            getSafeRelationships(),
+            getSafeUnions()
         );
-    });
+        if (!subset[pidStr]) {
+            resetBranchFocus();
+            return;
+        }
+    }
 
-    Object.entries(parentsByChild || {}).forEach(function ([childId, parentIds]) {
-        const childPos = pos[String(childId)];
-        if (!childPos || !Array.isArray(parentIds) || parentIds.length === 0) return;
-
-        const validParentPos = parentIds
-            .map(function (pid) { return pos[String(pid)]; })
-            .filter(Boolean);
-
-        if (validParentPos.length === 0) return;
-
-        const parentCenterX = validParentPos.reduce(function (sum, pp) {
-            return sum + pp.x + cardW / 2;
-        }, 0) / validParentPos.length;
-
-        const parentBottomY = Math.max.apply(null, validParentPos.map(function (pp) {
-            return pp.y + cardH;
-        }));
-
-        const childTopY = childPos.y;
-        const childCenterX = childPos.x + cardW / 2;
-        const midY = parentBottomY + (childTopY - parentBottomY) / 2;
-
-        const d = `M ${Math.round(parentCenterX)} ${Math.round(parentBottomY)} L ${Math.round(parentCenterX)} ${Math.round(midY)} L ${Math.round(childCenterX)} ${Math.round(midY)} L ${Math.round(childCenterX)} ${Math.round(childTopY)}`;
-
-        lines.push(
-            `<path class="tree-edge parent-child-edge" d="${d}" fill="none" stroke="#475569" stroke-width="2" opacity="0.9" />`
-        );
-    });
-
-    return `<svg class="tree-svg" width="${Math.round(maxW)}" height="${Math.round(totalH)}" viewBox="0 0 ${Math.round(maxW)} ${Math.round(totalH)}" style="position:absolute; top:0; left:0; z-index:8; pointer-events:none;">${lines.join('')}</svg>`;
+    highlightSearchedCardInDom(pidStr);
 }
 
-function drawExactTree(peopleInput, relationshipsInput, unionsInput, extraEmptyRows) {
-    const emptyRows = Number.isFinite(Number(extraEmptyRows)) ? Math.max(0, Number(extraEmptyRows)) : 0;
+function formatSearchResultLabel(item) {
+    const parts = [
+        item.first_name,
+        item.last_name,
+        item.maiden_name ? ('(לפני נישואין: ' + item.maiden_name + ')') : ''
+    ].filter(Boolean);
 
-    const rawPeopleList = Array.isArray(peopleInput)
-        ? peopleInput
-        : Object.values(peopleInput || getSafePeopleMap());
+    const mainText = parts.join(' ').trim() || ('רשומה #' + item.person_id);
+    const metaParts = [];
+    if (item.tree_title) metaParts.push('אילן: ' + item.tree_title);
+    else if (item.tree_id) metaParts.push('אילן: ' + item.tree_id);
+    if (item.occupation) metaParts.push(item.occupation);
 
-    const normalizedPeople = rawPeopleList
-        .map(normalizePerson)
-        .filter(Boolean);
+    return {
+        mainText: mainText,
+        metaText: metaParts.join(' · ')
+    };
+}
 
-    const peopleMap = {};
-    normalizedPeople.forEach(function (p) {
-        peopleMap[p.person_id] = p;
+function initRecordSearchUI() {
+    const inputEl = document.getElementById('treeSearchInput');
+    const resultsEl = document.getElementById('treeSearchResults');
+    const clearBtn = document.getElementById('treeSearchClearBtn');
+
+    if (!inputEl || !resultsEl || inputEl.dataset.searchBound === 'true') return;
+    inputEl.dataset.searchBound = 'true';
+
+    let debounceTimer = null;
+    let currentItems = [];
+    let selectedIndex = -1;
+
+    function closeDropdown() {
+        resultsEl.innerHTML = '';
+        resultsEl.classList.remove('is-open');
+        currentItems = [];
+        selectedIndex = -1;
+    }
+
+    function updateActiveOption(buttons) {
+        buttons.forEach(function (btn, idx) {
+            const active = idx === selectedIndex;
+            btn.classList.toggle('is-active', active);
+            if (active) {
+                btn.scrollIntoView({ block: 'nearest' });
+            }
+        });
+    }
+
+    function renderDropdown(items) {
+        currentItems = items || [];
+        selectedIndex = -1;
+
+        if (!currentItems.length) {
+            resultsEl.innerHTML = '<div class="search-dropdown-empty">לא נמצאו תוצאות מתאימות</div>';
+            resultsEl.classList.add('is-open');
+            return;
+        }
+
+        resultsEl.innerHTML = currentItems.map(function (item, idx) {
+            const formatted = formatSearchResultLabel(item);
+            return '<button type="button" class="search-dropdown-item" data-search-idx="' + idx + '">' +
+                '<span class="search-item-main">' + escapeSearchHtml(formatted.mainText) + '</span>' +
+                '<span class="search-item-meta">' + escapeSearchHtml(formatted.metaText) + '</span>' +
+                '</button>';
+        }).join('');
+
+        resultsEl.classList.add('is-open');
+    }
+
+    async function executeSearch() {
+        const query = inputEl.value.trim();
+        if (!query) {
+            closeDropdown();
+            return;
+        }
+
+        const localResults = typeof searchLoadedPeople === 'function'
+            ? searchLoadedPeople(query, 25)
+            : [];
+
+        renderDropdown(localResults);
+
+        if (searchAbortController) {
+            searchAbortController.abort();
+        }
+        searchAbortController = new AbortController();
+
+        try {
+            if (typeof searchAllTreesRemote === 'function' && typeof mergeSearchResults === 'function') {
+                const remoteResults = await searchAllTreesRemote(query, 25, searchAbortController.signal);
+                if (inputEl.value.trim() === query) {
+                    const merged = mergeSearchResults(localResults, remoteResults, 25);
+                    renderDropdown(merged);
+                }
+            }
+        } catch (err) {
+            if (err && err.name !== 'AbortError') {
+                console.warn('[Search] remote fallback:', err.message);
+            }
+        }
+    }
+
+    inputEl.addEventListener('input', function () {
+        if (clearBtn) {
+            clearBtn.style.display = inputEl.value.trim() ? 'inline-flex' : 'none';
+        }
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(executeSearch, 200);
     });
 
-    const safeRels = Array.isArray(relationshipsInput) ? relationshipsInput : getSafeRelationships();
-    const safeUnions = Array.isArray(unionsInput) ? unionsInput : getSafeUnions();
+    inputEl.addEventListener('keydown', function (e) {
+        const buttons = resultsEl.querySelectorAll('.search-dropdown-item');
+        if (!buttons.length || !resultsEl.classList.contains('is-open')) {
+            if (e.key === 'Escape') closeDropdown();
+            return;
+        }
 
-    const gen = {};
-    normalizedPeople.forEach(function (p) {
-        if (p.manual_gen !== null && p.manual_gen !== undefined && !Number.isNaN(p.manual_gen)) {
-            gen[p.person_id] = Math.max(0, Number(p.manual_gen));
-        } else {
-            gen[p.person_id] = 0;
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            selectedIndex = (selectedIndex + 1) % buttons.length;
+            updateActiveOption(buttons);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            selectedIndex = (selectedIndex - 1 + buttons.length) % buttons.length;
+            updateActiveOption(buttons);
+        } else if (e.key === 'Enter' && selectedIndex >= 0) {
+            e.preventDefault();
+            buttons[selectedIndex].click();
+        } else if (e.key === 'Escape') {
+            closeDropdown();
         }
     });
 
-    let changed = true;
-    let guard = 0;
-    while (changed && guard < 100) {
-        changed = false;
-        guard++;
+    resultsEl.addEventListener('click', async function (e) {
+        const btn = e.target.closest('.search-dropdown-item');
+        if (!btn) return;
+        const idx = Number(btn.dataset.searchIdx);
+        const chosen = currentItems[idx];
+        if (!chosen) return;
 
-        safeRels.forEach(function (r) {
+        const formatted = formatSearchResultLabel(chosen);
+        inputEl.value = formatted.mainText;
+        closeDropdown();
+
+        if (typeof selectSearchResult === 'function') {
+            await selectSearchResult(chosen);
+        }
+    });
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+            inputEl.value = '';
+            clearBtn.style.display = 'none';
+            window.activeSearchHighlightPersonId = null;
+            document.querySelectorAll('.node-card.search-matched').forEach(function (el) {
+                el.classList.remove('search-matched');
+            });
+            closeDropdown();
+            inputEl.focus();
+        });
+    }
+
+    document.addEventListener('click', function (e) {
+        if (!inputEl.contains(e.target) && !resultsEl.contains(e.target) && (!clearBtn || !clearBtn.contains(e.target))) {
+            closeDropdown();
+        }
+    });
+}
+
+function computeExactGenerations(people, rels, unionsList) {
+    const gen = {};
+    const ids = (people || []).map(function (p) { return String(p.person_id); });
+
+    (people || []).forEach(function (p) {
+        const idStr = String(p.person_id);
+        const rawManual = Number(p.manual_gen);
+        if (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(rawManual)) {
+            gen[idStr] = Math.max(0, Math.min(25, Math.floor(rawManual)));
+        } else {
+            gen[idStr] = 0;
+        }
+    });
+
+    const maxIterations = Math.max(10, ids.length * 4);
+    for (let iter = 0; iter < maxIterations; iter++) {
+        let changed = false;
+
+        (rels || []).forEach(function (r) {
             const pId = String(r.parent_id);
             const cId = String(r.child_id);
-            if (!peopleMap[pId] || !peopleMap[cId]) return;
+            if (!gen.hasOwnProperty(pId) || !gen.hasOwnProperty(cId)) return;
 
-            const pGen = gen[pId] ?? 0;
-            const cGen = gen[cId] ?? 0;
-            const cManual = peopleMap[cId].manual_gen !== null && peopleMap[cId].manual_gen !== undefined;
+            const parentObj = (people || []).find(function (p) { return String(p.person_id) === pId; });
+            const childObj = (people || []).find(function (p) { return String(p.person_id) === cId; });
+            const parentManual = parentObj ? parentObj.manual_gen : null;
+            const childManual = childObj ? childObj.manual_gen : null;
 
-            if (!cManual && cGen <= pGen) {
-                gen[cId] = pGen + 1;
+            const hasParentManual = parentManual !== null && parentManual !== undefined && parentManual !== '' && !Number.isNaN(Number(parentManual));
+            const hasChildManual = childManual !== null && childManual !== undefined && childManual !== '' && !Number.isNaN(Number(childManual));
+
+            if (!hasChildManual && gen[cId] < gen[pId] + 1) {
+                gen[cId] = Math.min(25, gen[pId] + 1);
+                changed = true;
+            } else if (!hasParentManual && gen[cId] > 0 && gen[pId] > gen[cId] - 1) {
+                gen[pId] = Math.max(0, gen[cId] - 1);
                 changed = true;
             }
         });
 
-        safeUnions.forEach(function (u) {
+        (unionsList || []).forEach(function (u) {
             const u1 = String(u.partner_1_id);
             const u2 = String(u.partner_2_id);
-            if (!peopleMap[u1] || !peopleMap[u2]) return;
+            if (!gen.hasOwnProperty(u1) || !gen.hasOwnProperty(u2)) return;
 
-            const g1 = gen[u1] ?? 0;
-            const g2 = gen[u2] ?? 0;
-            const m1 = peopleMap[u1].manual_gen !== null && peopleMap[u1].manual_gen !== undefined;
-            const m2 = peopleMap[u2].manual_gen !== null && peopleMap[u2].manual_gen !== undefined;
+            const p1Obj = (people || []).find(function (p) { return String(p.person_id) === u1; });
+            const p2Obj = (people || []).find(function (p) { return String(p.person_id) === u2; });
+            const p1Manual = p1Obj ? p1Obj.manual_gen : null;
+            const p2Manual = p2Obj ? p2Obj.manual_gen : null;
+            const has1 = p1Manual !== null && p1Manual !== undefined && p1Manual !== '' && !Number.isNaN(Number(p1Manual));
+            const has2 = p2Manual !== null && p2Manual !== undefined && p2Manual !== '' && !Number.isNaN(Number(p2Manual));
 
-            if (g1 !== g2) {
-                if (!m2 && g1 > g2) {
-                    gen[u2] = g1;
-                    changed = true;
-                } else if (!m1 && g2 > g1) {
-                    gen[u1] = g2;
-                    changed = true;
-                }
+            if (!has2 && gen[u2] !== gen[u1]) {
+                gen[u2] = gen[u1];
+                changed = true;
+            } else if (!has1 && gen[u1] !== gen[u2]) {
+                gen[u1] = gen[u2];
+                changed = true;
             }
+        });
+
+        if (!changed) break;
+    }
+
+    const minVal = Math.min(0, ...Object.values(gen));
+    if (minVal < 0) {
+        const shift = Math.abs(minVal);
+        Object.keys(gen).forEach(function (k) {
+            gen[k] += shift;
+        });
+    }
+
+    return gen;
+}
+
+function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChild) {
+    const elements = [];
+
+    (unionsList || []).forEach(function (u) {
+        const p1 = pos[String(u.partner_1_id)];
+        const p2 = pos[String(u.partner_2_id)];
+        if (!p1 || !p2) return;
+
+        const left = p1.x < p2.x ? p1 : p2;
+        const right = p1.x < p2.x ? p2 : p1;
+        const x1 = left.x + cardW;
+        const x2 = right.x;
+        const y = left.y + cardH / 2;
+        const isDivorced = u.union_status === 'divorced';
+        const dashAttr = isDivorced ? ' stroke-dasharray="6,4"' : '';
+        const strokeColor = isDivorced ? '#dc2626' : '#475569';
+        const nodesAttr = String(u.partner_1_id) + ',' + String(u.partner_2_id);
+
+        elements.push(
+            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodesAttr) + '" x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" stroke="' + strokeColor + '" stroke-width="2.4" opacity="0.92"' + dashAttr + '></line>'
+        );
+    });
+
+    const groupsByParentKey = new Map();
+    Object.entries(parentsByChild || {}).forEach(function (entry) {
+        const childId = entry[0];
+        const pIds = entry[1];
+        const cPos = pos[String(childId)];
+        if (!cPos || !pIds || pIds.length === 0) return;
+        const validParents = pIds.map(function (pid) { return String(pid); }).filter(function (pid) { return Boolean(pos[pid]); });
+        if (validParents.length === 0) return;
+
+        const sortedKey = validParents.slice().sort().join('|');
+        if (!groupsByParentKey.has(sortedKey)) {
+            groupsByParentKey.set(sortedKey, {
+                parentIds: validParents,
+                childIds: []
+            });
+        }
+        groupsByParentKey.get(sortedKey).childIds.push(String(childId));
+    });
+
+    groupsByParentKey.forEach(function (group) {
+        const parentIds = group.parentIds;
+        const childIds = group.childIds;
+        const parentPositions = parentIds.map(function (pid) { return pos[pid]; }).filter(Boolean);
+        const childPositions = childIds
+            .map(function (cid) { return { cid: cid, p: pos[cid] }; })
+            .filter(function (item) { return Boolean(item.p); })
+            .sort(function (a, b) { return a.p.x - b.p.x; });
+
+        if (parentPositions.length === 0 || childPositions.length === 0) return;
+
+        let anchorX;
+        let anchorY;
+        if (parentPositions.length >= 2) {
+            const pA = parentPositions[0];
+            const pB = parentPositions[1];
+            anchorX = (pA.x + pB.x + cardW) / 2;
+            anchorY = Math.max(pA.y, pB.y) + cardH / 2;
+        } else {
+            const single = parentPositions[0];
+            anchorX = single.x + cardW / 2;
+            anchorY = single.y + cardH;
+        }
+
+        const firstChildTopY = childPositions[0].p.y;
+        const midY = (anchorY + firstChildTopY) / 2;
+        const allNodesAttr = childIds.concat(parentIds).join(',');
+
+        elements.push(
+            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(allNodesAttr) + '" x1="' + anchorX + '" y1="' + anchorY + '" x2="' + anchorX + '" y2="' + midY + '" stroke="#64748b" stroke-width="2.4" opacity="0.92"></line>'
+        );
+
+        if (childPositions.length === 1) {
+            const singleChildX = childPositions[0].p.x + cardW / 2;
+            const singleChildY = childPositions[0].p.y;
+            const d = 'M ' + anchorX + ' ' + midY + ' L ' + singleChildX + ' ' + midY + ' L ' + singleChildX + ' ' + singleChildY;
+            elements.push(
+                '<path class="tree-edge" data-nodes="' + escapeSearchHtml(allNodesAttr) + '" d="' + d + '" fill="none" stroke="#64748b" stroke-width="2.4" opacity="0.92"></path>'
+            );
+        } else {
+            const childXs = childPositions.map(function (item) { return item.p.x + cardW / 2; });
+            const minChildX = Math.min.apply(null, childXs.concat([anchorX]));
+            const maxChildX = Math.max.apply(null, childXs.concat([anchorX]));
+
+            elements.push(
+                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(allNodesAttr) + '" x1="' + minChildX + '" y1="' + midY + '" x2="' + maxChildX + '" y2="' + midY + '" stroke="#64748b" stroke-width="2.4" opacity="0.92"></line>'
+            );
+
+            childPositions.forEach(function (item) {
+                const cx = item.p.x + cardW / 2;
+                const cy = item.p.y;
+                const nodePair = item.cid + ',' + parentIds.join(',');
+                elements.push(
+                    '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodePair) + '" x1="' + cx + '" y1="' + midY + '" x2="' + cx + '" y2="' + cy + '" stroke="#64748b" stroke-width="2.4" opacity="0.92"></line>'
+                );
+            });
+        }
+    });
+
+    return '<svg width="' + maxW + '" height="' + totalH + '" viewBox="0 0 ' + maxW + ' ' + totalH + '" style="position:absolute; top:0; left:0; pointer-events:none; z-index:8;">' + elements.join('') + '</svg>';
+}
+
+function buildPersonCardHTML(p, x, y) {
+    const pidStr = String(p.person_id);
+    const isDeceased = p.is_living === false;
+    let statusClass = '';
+    if (isDeceased) {
+        if (p.death_type === 'holocaust') statusClass = 'holocaust';
+        else if (p.death_type === 'idf') statusClass = 'idf';
+        else statusClass = 'deceased';
+    }
+    const genderClass = p.gender === 'female' ? 'female' : (p.gender === 'unknown' ? 'unknown-gender' : 'male');
+    const focusRing = pidStr === String(focusedPersonId) ? 'outline: 3px solid #d97706;' : '';
+    const isSearched = window.activeSearchHighlightPersonId && pidStr === String(window.activeSearchHighlightPersonId);
+    const searchedClass = isSearched ? ' search-matched' : '';
+
+    return '<div data-person-id="' + escapeSearchHtml(pidStr) + '" onmouseenter="highlightConnections(\'' + pidStr.replace(/'/g, "\\'") + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + pidStr.replace(/'/g, "\\'") + '\')" oncontextmenu="if (typeof openContextMenu === \'function\') openContextMenu(event, \'' + pidStr.replace(/'/g, "\\'") + '\')" class="node-card ' + genderClass + ' ' + statusClass + searchedClass + '" style="left:' + Math.round(x) + 'px; top:' + Math.round(y) + 'px;' + focusRing + '">' +
+        '<div class="node-name">' + escapeSearchHtml(formatFullName(p)) + '</div></div>';
+}
+
+function drawExactTree(allPeopleMap, relationships, unionsList) {
+    const safePeopleMap = allPeopleMap || {};
+    const safeRels = Array.isArray(relationships) ? relationships : [];
+    const safeUnions = Array.isArray(unionsList) ? unionsList : [];
+
+    const peopleMap = (focusedPersonId && safePeopleMap[focusedPersonId])
+        ? getBranchSubset(focusedPersonId, safePeopleMap, safeRels, safeUnions)
+        : safePeopleMap;
+
+    const people = Object.values(peopleMap);
+    if (people.length === 0) return '<p style="direction:rtl; padding:16px;">אין אנשים להצגה.</p>';
+
+    const normalizedPeople = people.map(function (p) {
+        const parsedManual = (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(Number(p.manual_gen)))
+            ? Number(p.manual_gen)
+            : p.manual_gen;
+        return Object.assign({}, p, {
+            person_id: String(p.person_id),
+            manual_gen: parsedManual
+        });
+    });
+
+    const gen = computeExactGenerations(normalizedPeople, safeRels, safeUnions);
+
+    if (typeof lastComputedGen === 'object' && lastComputedGen) {
+        Object.keys(gen).forEach(function (id) {
+            lastComputedGen[id] = gen[id];
         });
     }
 
@@ -246,9 +585,8 @@ function drawExactTree(peopleInput, relationshipsInput, unionsInput, extraEmptyR
         if (!parentsByChild[cId].includes(pId)) parentsByChild[cId].push(pId);
     });
 
-    const cardW = 165, cardH = 58, gapX = 75, rowStepY = 185, labelW = 95, leftMargin = 40;
-
-    const pos = {};
+    const cardW = 165, cardH = 58, gapX = 75, rowStepY = 185, labelW = 95, leftMargin = 40
+const pos = {};
     let maxRowW = 600;
     const globalPlaced = new Set();
 
@@ -260,7 +598,7 @@ function drawExactTree(peopleInput, relationshipsInput, unionsInput, extraEmptyR
     }
 
     const genValues = Object.values(gen);
-    const maxGenIndex = (genValues.length > 0 ? Math.max.apply(null, genValues.concat([0])) : 0) + emptyRows;
+    const maxGenIndex = (genValues.length > 0 ? Math.max.apply(null, genValues.concat([0])) : 0) + extraEmptyRows;
 
     for (let g = 0; g <= maxGenIndex; g++) {
         const ids = byGen[g] || [];
@@ -326,58 +664,6 @@ function drawExactTree(peopleInput, relationshipsInput, unionsInput, extraEmptyR
         .join('');
 
     return '<div class="svg-board" style="position:relative; width:' + maxW + 'px; height:' + totalH + 'px;">' + bandsHtml + svg + cardsHtml + '</div>';
-}
-
-function openContextMenu(event, personId) {
-    if (event) {
-        event.preventDefault();
-        event.stopPropagation();
-    }
-
-    const menu = document.getElementById('contextMenu');
-    if (!menu) return;
-
-    window.contextTargetPersonId = personId;
-    if (typeof contextTargetPersonId !== 'undefined') {
-        try {
-            contextTargetPersonId = personId;
-        } catch (_) {}
-    }
-
-    menu.style.position = 'fixed';
-    menu.style.zIndex = '9999';
-    menu.style.maxHeight = 'calc(100vh - 24px)';
-    menu.style.overflowY = 'auto';
-    menu.style.display = 'block';
-    menu.style.visibility = 'hidden';
-    menu.style.left = '0px';
-    menu.style.top = '0px';
-
-    const rect = menu.getBoundingClientRect();
-    const pad = 12;
-    const clientX = event && typeof event.clientX === 'number' ? event.clientX : window.innerWidth / 2;
-    const clientY = event && typeof event.clientY === 'number' ? event.clientY : window.innerHeight / 2;
-
-    let left = clientX;
-    let top = clientY;
-
-    if (left + rect.width > window.innerWidth - pad) {
-        left = window.innerWidth - rect.width - pad;
-    }
-    if (left < pad) {
-        left = pad;
-    }
-
-    if (top + rect.height > window.innerHeight - pad) {
-        top = window.innerHeight - rect.height - pad;
-    }
-    if (top < pad) {
-        top = pad;
-    }
-
-    menu.style.left = Math.round(left) + 'px';
-    menu.style.top = Math.round(top) + 'px';
-    menu.style.visibility = 'visible';
 }
 
 function showPersonDetails(personId) {
@@ -587,68 +873,6 @@ async function openTreesSummaryModal() {
     }
 }
 
-function initRecordSearchUI() {
-    const input = document.getElementById('recordSearchInput');
-    const resultsBox = document.getElementById('recordSearchResults');
-    if (!input || !resultsBox || input.dataset.searchBound === 'true') return;
-    input.dataset.searchBound = 'true';
-
-    let timer = null;
-
-    input.addEventListener('input', function () {
-        const q = input.value.trim();
-        clearTimeout(timer);
-        if (!q) {
-            resultsBox.innerHTML = '';
-            resultsBox.style.display = 'none';
-            return;
-        }
-        timer = setTimeout(async function () {
-            try {
-                const res = await fetch('/api/people/search?q=' + encodeURIComponent(q) + '&limit=20');
-                if (!res.ok) return;
-                const data = await res.json();
-                const list = Array.isArray(data.results) ? data.results : [];
-                if (list.length === 0) {
-                    resultsBox.innerHTML = '<div class="search-empty">לא נמצאו רשומות</div>';
-                    resultsBox.style.display = 'block';
-                    return;
-                }
-                resultsBox.innerHTML = list.map(function (item) {
-                    const name = escapeSearchHtml([item.first_name, item.last_name].filter(Boolean).join(' ') || ('#' + item.person_id));
-                    const treeTitle = escapeSearchHtml(item.tree_title || item.tree_id || '');
-                    const tid = escapeSearchHtml(String(item.tree_id || ''));
-                    const pid = escapeSearchHtml(String(item.person_id || ''));
-                    return '<div class="search-item" data-tree-id="' + tid + '" data-person-id="' + pid + '">' +
-                        '<strong>' + name + '</strong>' +
-                        (treeTitle ? ' <span class="search-tree">' + treeTitle + '</span>' : '') +
-                        '</div>';
-                }).join('');
-                resultsBox.style.display = 'block';
-            } catch (_) {}
-        }, 200);
-    });
-
-    resultsBox.addEventListener('click', function (e) {
-        const item = e.target.closest('.search-item');
-        if (!item) return;
-        const tid = item.dataset.treeId;
-        const pid = item.dataset.personId;
-        resultsBox.style.display = 'none';
-        const selectEl = document.getElementById('treeSelect');
-        if (tid && selectEl && selectEl.value !== tid) {
-            selectEl.value = tid;
-            selectEl.dispatchEvent(new Event('change'));
-        }
-        if (pid) {
-            focusedPersonId = pid;
-            if (typeof loadTreeData === 'function') {
-                loadTreeData();
-            }
-        }
-    });
-}
-
 function initCanvasPanAndBadge() {
     const canvas = document.querySelector('.tree-canvas');
     if (canvas && canvas.dataset.panBound !== 'true') {
@@ -723,3 +947,4 @@ function initCanvasPanAndBadge() {
 }
 
 document.addEventListener('DOMContentLoaded', initCanvasPanAndBadge);
+
