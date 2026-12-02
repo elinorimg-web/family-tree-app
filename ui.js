@@ -2,23 +2,43 @@ let focusedPersonId = null;
 let extraEmptyRows = 0;
 let searchAbortController = null;
 
+function formatFullName(p) {
+    if (!p) return '';
+    const first = (p.first_name || '').trim();
+    const last = (p.last_name || '').trim();
+    const maiden = (p.maiden_name || '').trim();
+    const base = [first, last].filter(Boolean).join(' ').trim();
+    if (maiden) {
+        return base ? (base + ' (' + maiden + ')') : maiden;
+    }
+    return base || ('רשומה #' + (p.person_id ?? ''));
+}
+
 function addExtraGenerationRow() {
     extraEmptyRows += 1;
-    renderCurrentTree();
+    if (typeof renderCurrentTree === 'function') {
+        renderCurrentTree();
+    }
 }
 
 function focusOnBranch() {
     focusedPersonId = contextTargetPersonId;
+    const menu = document.getElementById('contextMenu');
+    if (menu) menu.style.display = 'none';
     const resetBtn = document.getElementById('btnResetFocus');
     if (resetBtn) resetBtn.style.display = 'inline-block';
-    renderCurrentTree();
+    if (typeof renderCurrentTree === 'function') {
+        renderCurrentTree();
+    }
 }
 
 function resetBranchFocus() {
     focusedPersonId = null;
     const resetBtn = document.getElementById('btnResetFocus');
     if (resetBtn) resetBtn.style.display = 'none';
-    renderCurrentTree();
+    if (typeof renderCurrentTree === 'function') {
+        renderCurrentTree();
+    }
 }
 
 function highlightConnections(personId) {
@@ -127,102 +147,6 @@ function focusOnPersonCard(personId) {
     highlightSearchedCardInDom(pidStr);
 }
 
-function searchLoadedPeople(query, limit = 25) {
-    const q = String(query || '').trim().toLowerCase();
-    if (!q || typeof currentPeopleMap !== 'object' || !currentPeopleMap) return [];
-
-    const activeTreeId = typeof currentTreeId !== 'undefined' ? currentTreeId : null;
-    const matches = [];
-
-    for (const p of Object.values(currentPeopleMap)) {
-        if (!p) continue;
-        const fields = [
-            p.first_name,
-            p.last_name,
-            p.maiden_name,
-            p.occupation,
-            p.birth_place,
-            p.person_id
-        ]
-            .filter(Boolean)
-            .map(v => String(v).toLowerCase());
-
-        if (fields.some(f => f.includes(q))) {
-            matches.push({
-                person_id: p.person_id,
-                tree_id: p.tree_id || activeTreeId,
-                first_name: p.first_name,
-                last_name: p.last_name,
-                maiden_name: p.maiden_name,
-                gender: p.gender,
-                occupation: p.occupation,
-                birth_date_approx: p.birth_date_approx,
-                birth_place: p.birth_place
-            });
-            if (matches.length >= limit) break;
-        }
-    }
-
-    return matches;
-}
-
-async function searchAllTreesRemote(query, limit = 25, signal) {
-    const q = String(query || '').trim();
-    if (!q) return [];
-
-    const url = `/api/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}`;
-    const res = await fetch(url, { signal });
-    if (!res.ok) {
-        throw new Error(`שגיאת חיפוש מהשרת (${res.status})`);
-    }
-    const data = await res.json();
-    return Array.isArray(data) ? data : [];
-}
-
-function mergeSearchResults(localResults = [], remoteResults = [], limit = 25) {
-    const seen = new Set();
-    const merged = [];
-
-    for (const item of [...localResults, ...remoteResults]) {
-        if (!item || item.person_id === undefined || item.person_id === null) continue;
-        const key = `${String(item.tree_id ?? '')}::${String(item.person_id)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        merged.push(item);
-        if (merged.length >= limit) break;
-    }
-
-    return merged;
-}
-
-async function selectSearchResult(chosen) {
-    if (!chosen || chosen.person_id === undefined || chosen.person_id === null) return;
-
-    const targetPersonId = String(chosen.person_id);
-    const targetTreeId = chosen.tree_id ? String(chosen.tree_id) : null;
-    const activeTreeId = (typeof currentTreeId !== 'undefined' && currentTreeId !== null)
-        ? String(currentTreeId)
-        : null;
-
-    if (targetTreeId && targetTreeId !== activeTreeId) {
-        if (typeof currentTreeId !== 'undefined') {
-            currentTreeId = targetTreeId;
-        }
-        const treeSelect = document.getElementById('treeSelect');
-        if (treeSelect && Array.from(treeSelect.options).some(opt => String(opt.value) === targetTreeId)) {
-            treeSelect.value = targetTreeId;
-        }
-        window.activeSearchHighlightPersonId = targetPersonId;
-        if (typeof loadTreeData === 'function') {
-            await loadTreeData();
-        }
-        highlightSearchedCardInDom(targetPersonId);
-        return;
-    }
-
-    focusOnPersonCard(targetPersonId);
-}
-
 function formatSearchResultLabel(item) {
     const parts = [
         item.first_name,
@@ -247,7 +171,8 @@ function initRecordSearchUI() {
     const resultsEl = document.getElementById('treeSearchResults');
     const clearBtn = document.getElementById('treeSearchClearBtn');
 
-    if (!inputEl || !resultsEl) return;
+    if (!inputEl || !resultsEl || inputEl.dataset.searchBound === 'true') return;
+    inputEl.dataset.searchBound = 'true';
 
     let debounceTimer = null;
     let currentItems = [];
@@ -393,9 +318,133 @@ function initRecordSearchUI() {
     });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    initRecordSearchUI();
-});
+function computeExactGenerations(people, rels, unionsList) {
+    const gen = {};
+    const ids = (people || []).map(p => String(p.person_id));
+
+    (people || []).forEach(p => {
+        const idStr = String(p.person_id);
+        if (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(Number(p.manual_gen))) {
+            gen[idStr] = Math.max(0, Number(p.manual_gen));
+        } else {
+            gen[idStr] = 0;
+        }
+    });
+
+    const maxIterations = Math.max(10, ids.length * 4);
+    for (let iter = 0; iter < maxIterations; iter++) {
+        let changed = false;
+
+        (rels || []).forEach(r => {
+            const pId = String(r.parent_id);
+            const cId = String(r.child_id);
+            if (!gen.hasOwnProperty(pId) || !gen.hasOwnProperty(cId)) return;
+
+            const parentManual = (people || []).find(p => String(p.person_id) === pId)?.manual_gen;
+            const childManual = (people || []).find(p => String(p.person_id) === cId)?.manual_gen;
+
+            const hasParentManual = parentManual !== null && parentManual !== undefined && parentManual !== '' && !Number.isNaN(Number(parentManual));
+            const hasChildManual = childManual !== null && childManual !== undefined && childManual !== '' && !Number.isNaN(Number(childManual));
+
+            if (!hasChildManual && gen[cId] < gen[pId] + 1) {
+                gen[cId] = gen[pId] + 1;
+                changed = true;
+            } else if (!hasParentManual && gen[cId] > 0 && gen[pId] > gen[cId] - 1) {
+                gen[pId] = gen[cId] - 1;
+                changed = true;
+            }
+        });
+
+        (unionsList || []).forEach(u => {
+            const u1 = String(u.partner_1_id);
+            const u2 = String(u.partner_2_id);
+            if (!gen.hasOwnProperty(u1) || !gen.hasOwnProperty(u2)) return;
+
+            const p1Manual = (people || []).find(p => String(p.person_id) === u1)?.manual_gen;
+            const p2Manual = (people || []).find(p => String(p.person_id) === u2)?.manual_gen;
+            const has1 = p1Manual !== null && p1Manual !== undefined && p1Manual !== '' && !Number.isNaN(Number(p1Manual));
+            const has2 = p2Manual !== null && p2Manual !== undefined && p2Manual !== '' && !Number.isNaN(Number(p2Manual));
+
+            if (!has2 && gen[u2] !== gen[u1]) {
+                gen[u2] = gen[u1];
+                changed = true;
+            } else if (!has1 && gen[u1] !== gen[u2]) {
+                gen[u1] = gen[u2];
+                changed = true;
+            }
+        });
+
+        if (!changed) break;
+    }
+
+    const minVal = Math.min(0, ...Object.values(gen));
+    if (minVal < 0) {
+        const shift = Math.abs(minVal);
+        Object.keys(gen).forEach(k => {
+            gen[k] += shift;
+        });
+    }
+
+    return gen;
+}
+
+function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChild) {
+    const lines = [];
+
+    (unionsList || []).forEach(u => {
+        const p1 = pos[u.partner_1_id];
+        const p2 = pos[u.partner_2_id];
+        if (!p1 || !p2) return;
+
+        const left = p1.x < p2.x ? p1 : p2;
+        const right = p1.x < p2.x ? p2 : p1;
+        const x1 = left.x + cardW;
+        const x2 = right.x;
+        const y = left.y + cardH / 2;
+        const isDivorced = u.union_status === 'divorced';
+        const dashAttr = isDivorced ? ' stroke-dasharray="6,4"' : '';
+        const strokeColor = isDivorced ? '#dc2626' : '#475569';
+        const nodesAttr = `${u.partner_1_id},${u.partner_2_id}`;
+
+        lines.push(
+            `<line class="tree-edge" data-nodes="${escapeSearchHtml(nodesAttr)}" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${strokeColor}" stroke-width="2.2" opacity="0.9"${dashAttr}></line>`
+        );
+    });
+
+    Object.entries(parentsByChild || {}).forEach(([childId, pIds]) => {
+        const cPos = pos[childId];
+        if (!cPos || !pIds || pIds.length === 0) return;
+
+        const validParents = pIds.map(pid => ({ pid, p: pos[pid] })).filter(item => item.p);
+        if (validParents.length === 0) return;
+
+        const childTopX = cPos.x + cardW / 2;
+        const childTopY = cPos.y;
+
+        let anchorX;
+        let anchorY;
+        if (validParents.length >= 2) {
+            const first = validParents[0].p;
+            const second = validParents[1].p;
+            anchorX = (first.x + second.x + cardW) / 2;
+            anchorY = Math.max(first.y, second.y) + cardH / 2;
+        } else {
+            const single = validParents[0].p;
+            anchorX = single.x + cardW / 2;
+            anchorY = single.y + cardH;
+        }
+
+        const midY = (anchorY + childTopY) / 2;
+        const nodesAttr = [childId, ...validParents.map(v => v.pid)].join(',');
+        const d = `M ${anchorX} ${anchorY} L ${anchorX} ${midY} L ${childTopX} ${midY} L ${childTopX} ${childTopY}`;
+
+        lines.push(
+            `<path class="tree-edge" data-nodes="${escapeSearchHtml(nodesAttr)}" d="${d}" fill="none" stroke="#64748b" stroke-width="2.2" opacity="0.9"></path>`
+        );
+    });
+
+    return `<svg width="${maxW}" height="${totalH}" style="position:absolute; top:0; left:0; pointer-events:none; z-index:5;">${lines.join('')}</svg>`;
+}
 
 function buildPersonCardHTML(p, x, y) {
     const isDeceased = p.is_living === false;
@@ -411,7 +460,7 @@ function buildPersonCardHTML(p, x, y) {
     const searchedClass = isSearched ? ' search-matched' : '';
 
     return '<div data-person-id="' + escapeSearchHtml(p.person_id) + '" onmouseenter="highlightConnections(\'' + p.person_id + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + p.person_id + '\')" oncontextmenu="openContextMenu(event, \'' + p.person_id + '\')" class="node-card ' + genderClass + ' ' + statusClass + searchedClass + '" style="left:' + x + 'px; top:' + y + 'px;' + focusRing + '">' +
-        '<div class="node-name">' + formatFullName(p) + '</div></div>';
+        '<div class="node-name">' + escapeSearchHtml(formatFullName(p)) + '</div></div>';
 }
 
 function drawExactTree(allPeopleMap, relationships, unionsList) {
@@ -536,3 +585,160 @@ function drawExactTree(allPeopleMap, relationships, unionsList) {
 
     return '<div class="svg-board" style="width:' + maxW + 'px; height:' + totalH + 'px;">' + bandsHtml + svg + cardsHtml + '</div>';
 }
+
+function showPersonDetails(personId) {
+    const p = (currentPeopleMap && (currentPeopleMap[personId] || currentPeopleMap[String(personId)])) || null;
+    if (!p) return;
+
+    const modal = document.getElementById('bioModal');
+    const titleEl = document.getElementById('bioTitle');
+    const contentEl = document.getElementById('bioContent');
+    const editBtn = document.getElementById('btnEditFromBio');
+
+    if (titleEl) titleEl.textContent = formatFullName(p);
+
+    const lines = [];
+    if (p.occupation) lines.push('עיסוק: ' + p.occupation);
+    if (p.birth_date_approx) lines.push('לידה: ' + p.birth_date_approx);
+    if (p.birth_place) lines.push('מקום לידה: ' + p.birth_place);
+    if (p.is_living === false) {
+        lines.push('פטירה: ' + (p.death_date_approx || 'נפטר/ה'));
+        if (p.burial_place) lines.push('מקום קבורה: ' + p.burial_place);
+    }
+    if (p.link_1) lines.push('קישור 1: ' + p.link_1);
+    if (p.link_2) lines.push('קישור 2: ' + p.link_2);
+    if (p.notes) lines.push('\nהערות וסיפור חיים:\n' + p.notes);
+
+    if (contentEl) {
+        contentEl.textContent = lines.length > 0 ? lines.join('\n') : 'אין פרטים נוספים רשומים.';
+    }
+
+    if (editBtn) {
+        editBtn.onclick = function () {
+            if (modal) modal.style.display = 'none';
+            if (typeof startEditPerson === 'function') {
+                startEditPerson(p.person_id);
+            }
+        };
+    }
+
+    if (modal) modal.style.display = 'flex';
+}
+
+async function deletePerson(personId) {
+    if (!personId) return;
+    const confirmed = window.confirm('האם למחוק רשומה זו מהאילן?');
+    if (!confirmed) return;
+
+    try {
+        const res = await fetch('/api/individuals/' + encodeURIComponent(personId), {
+            method: 'DELETE'
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+            throw new Error(data.error || ('שגיאה במחיקת הרשומה (' + res.status + ')'));
+        }
+        if (typeof resetPersonForm === 'function') resetPersonForm();
+        if (typeof loadTreeData === 'function') await loadTreeData();
+    } catch (err) {
+        console.error('[deletePerson]', err);
+        alert('שגיאה במחיקת הרשומה: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    }
+}
+
+window.updateFloatingGenerationBadge = function () {
+    const badge = document.getElementById('floatingGenBadge');
+    const canvas = document.querySelector('.tree-canvas');
+    if (!badge || !canvas) return;
+
+    const rowStepY = 185;
+    const currentGen = Math.max(1, Math.floor((canvas.scrollTop + 60) / rowStepY) + 1);
+    badge.textContent = 'דור ' + currentGen;
+};
+
+function initCanvasPanAndBadge() {
+    const canvas = document.querySelector('.tree-canvas');
+    if (canvas && canvas.dataset.panBound !== 'true') {
+        canvas.dataset.panBound = 'true';
+        let isPanning = false;
+        let startX = 0;
+        let startY = 0;
+        let scrollLeft = 0;
+        let scrollTop = 0;
+
+        canvas.addEventListener('mousedown', function (e) {
+            if (e.button !== 0) return;
+            if (e.target.closest('.node-card')) return;
+            isPanning = true;
+            canvas.classList.add('pan-active');
+            startX = e.pageX - canvas.offsetLeft;
+            startY = e.pageY - canvas.offsetTop;
+            scrollLeft = canvas.scrollLeft;
+            scrollTop = canvas.scrollTop;
+        });
+
+        window.addEventListener('mouseup', function () {
+            if (!isPanning) return;
+            isPanning = false;
+            canvas.classList.remove('pan-active');
+        });
+
+        canvas.addEventListener('mousemove', function (e) {
+            if (!isPanning) return;
+            e.preventDefault();
+            const x = e.pageX - canvas.offsetLeft;
+            const y = e.pageY - canvas.offsetTop;
+            canvas.scrollLeft = scrollLeft - (x - startX);
+            canvas.scrollTop = scrollTop - (y - startY);
+        });
+
+        canvas.addEventListener('scroll', window.updateFloatingGenerationBadge, { passive: true });
+    }
+
+    document.addEventListener('click', function (e) {
+        const menu = document.getElementById('contextMenu');
+        if (menu && menu.style.display !== 'none' && !menu.contains(e.target) && !e.target.closest('.node-card')) {
+            menu.style.display = 'none';
+        }
+    });
+
+    const summaryBtn = document.getElementById('btnOpenSummaryModal');
+    if (summaryBtn && summaryBtn.dataset.bound !== 'true') {
+        summaryBtn.dataset.bound = 'true';
+        summaryBtn.addEventListener('click', function () {
+            const modal = document.getElementById('treesSummaryModal');
+            const statsEl = document.getElementById('treesSummaryStats');
+            const selectEl = document.getElementById('treeSelect');
+            const countContainer = document.getElementById('treesCountContainer');
+            const surnamesEl = document.getElementById('surnamesListContainer');
+
+            const treeOptions = selectEl ? Array.from(selectEl.options).filter(o => o.value) : [];
+            if (statsEl) {
+                statsEl.textContent = 'סה"כ אילנות רשומים: ' + treeOptions.length;
+            }
+            if (countContainer) {
+                if (treeOptions.length === 0) {
+                    countContainer.innerHTML = '<p>אין אילנות להצגה.</p>';
+                } else {
+                    countContainer.innerHTML = '<table class="summary-table"><thead><tr><th>שם האילן</th><th>פתיחה</th></tr></thead><tbody>' +
+                        treeOptions.map(o => `<tr><td>${escapeSearchHtml(o.textContent)}</td><td><button type="button" class="tree-access-link" onclick="document.getElementById('treesSummaryModal').style.display='none'; document.getElementById('treeSelect').value='${escapeSearchHtml(o.value)}'; document.getElementById('treeSelect').dispatchEvent(new Event('change'));">פתח אילן</button></td></tr>`).join('') +
+                        '</tbody></table>';
+                }
+            }
+            if (surnamesEl) {
+                const surnames = new Set();
+                Object.values(currentPeopleMap || {}).forEach(p => {
+                    const ln = (p && p.last_name ? String(p.last_name) : '').trim();
+                    if (ln && !ln.includes('?')) surnames.add(ln);
+                });
+                surnamesEl.innerHTML = Array.from(surnames).map(s => `<span class="surname-chip">${escapeSearchHtml(s)}</span>`).join('') || '<span>אין שמות משפחה להצגה.</span>';
+            }
+            if (modal) modal.style.display = 'flex';
+        });
+    }
+
+    initRecordSearchUI();
+    window.updateFloatingGenerationBadge();
+}
+
+document.addEventListener('DOMContentLoaded', initCanvasPanAndBadge);
