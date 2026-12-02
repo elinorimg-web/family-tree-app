@@ -10,6 +10,19 @@
             .trim();
     }
 
+    function compareAlphabetical(aText, bText) {
+        const cleanA = String(aText || '').replace(/^[^א-תa-zA-Z]+/, '').trim() || String(aText || '').trim();
+        const cleanB = String(bText || '').replace(/^[^א-תa-zA-Z]+/, '').trim() || String(bText || '').trim();
+        return cleanA.localeCompare(cleanB, ['he', 'en'], { sensitivity: 'base' });
+    }
+
+    function isPlaceholderOption(item, index) {
+        if (index !== 0) return false;
+        if (!item.value) return true;
+        const t = normalizeText(item.text);
+        return t.startsWith('בחר') || t.startsWith('select') || t.startsWith('--');
+    }
+
     function isPersonSelect(selectEl) {
         if (!selectEl || selectEl.tagName !== 'SELECT') return false;
         if (selectEl.id === 'treeSelect') return false;
@@ -69,15 +82,33 @@
 
     function snapshotOptions(selectEl) {
         if (!selectEl.dataset.originalOptions) {
-            const items = Array.from(selectEl.options).map(function (opt) {
+            const rawItems = Array.from(selectEl.options).map(function (opt) {
                 return {
                     value: opt.value,
                     text: opt.textContent,
                     disabled: opt.disabled
                 };
             });
-            selectEl.dataset.originalOptions = JSON.stringify(items);
+
+            const placeholders = [];
+            const peopleItems = [];
+
+            rawItems.forEach(function (item, idx) {
+                if (isPlaceholderOption(item, idx)) {
+                    placeholders.push(item);
+                } else {
+                    peopleItems.push(item);
+                }
+            });
+
+            peopleItems.sort(function (a, b) {
+                return compareAlphabetical(a.text, b.text);
+            });
+
+            const sortedAll = placeholders.concat(peopleItems);
+            selectEl.dataset.originalOptions = JSON.stringify(sortedAll);
         }
+
         try {
             return JSON.parse(selectEl.dataset.originalOptions);
         } catch (_) {
@@ -99,12 +130,13 @@
         const filtered = !q
             ? allItems
             : allItems.filter(function (item, idx) {
-                if (idx === 0 && (!item.value || normalizeText(item.text).includes('בחר') || normalizeText(item.text).includes('select'))) {
+                if (isPlaceholderOption(item, idx)) {
                     return true;
                 }
                 return normalizeText(item.text).includes(q);
             });
 
+        selectEl.dataset.updatingFilter = 'true';
         selectEl.innerHTML = '';
 
         if (filtered.length === 0) {
@@ -114,6 +146,7 @@
             emptyOpt.disabled = true;
             emptyOpt.selected = true;
             selectEl.appendChild(emptyOpt);
+            selectEl.dataset.updatingFilter = 'false';
             return;
         }
 
@@ -140,6 +173,7 @@
                 selectEl.dispatchEvent(new Event('change', { bubbles: true }));
             }
         }
+        selectEl.dataset.updatingFilter = 'false';
     }
 
     function attachSearchToSelect(selectEl) {
@@ -147,7 +181,7 @@
         if (!isPersonSelect(selectEl) || !isInsideRelationUI(selectEl)) return;
 
         selectEl.dataset.relationSearchAttached = 'true';
-        snapshotOptions(selectEl);
+        applyFilter(selectEl, '');
 
         const wrap = document.createElement('div');
         wrap.className = WRAPPER_CLASS;
@@ -206,12 +240,7 @@
         const optObserver = new MutationObserver(function () {
             if (selectEl.dataset.updatingFilter === 'true') return;
             selectEl.dataset.originalOptions = '';
-            snapshotOptions(selectEl);
-            if (input.value.trim()) {
-                selectEl.dataset.updatingFilter = 'true';
-                applyFilter(selectEl, input.value);
-                selectEl.dataset.updatingFilter = 'false';
-            }
+            applyFilter(selectEl, input.value);
         });
 
         optObserver.observe(selectEl, { childList: true });
