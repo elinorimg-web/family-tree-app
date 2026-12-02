@@ -1,106 +1,213 @@
-async function shiftAllDownExcept(topPersonId) {
-    const allPeople = Object.values(currentPeopleMap);
-    for (const other of allPeople) {
-        if (other.person_id === topPersonId) continue;
-        const otherG = lastComputedGen[other.person_id] !== undefined ? lastComputedGen[other.person_id] : 0;
-        await fetch('/api/individuals/' + other.person_id + '/gen', {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ manual_gen: otherG + 1 })
-        });
+function normalizeGenId(val) {
+    if (val === undefined || val === null) return '';
+    return String(val).trim();
+}
+
+function getGenPersonName(person) {
+    if (!person) return '';
+    if (typeof formatFullName === 'function') {
+        return formatFullName(person);
     }
-    if (topPersonId) {
-        await fetch('/api/individuals/' + topPersonId + '/gen', {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ manual_gen: 0 })
-        });
+    return [person.first_name, person.last_name].filter(Boolean).join(' ').trim() || 'ללא שם';
+}
+
+async function patchPersonGeneration(personId, manualGen) {
+    const pid = normalizeGenId(personId);
+    if (!pid) return;
+
+    const res = await fetch('/api/individuals/' + encodeURIComponent(pid) + '/gen', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ manual_gen: manualGen })
+    });
+
+    if (!res.ok) {
+        const errData = await res.json().catch(function () { return {}; });
+        throw new Error(errData.error || ('שגיאה בעדכון דור (' + res.status + ')'));
+    }
+}
+
+async function shiftAllDownExcept(topPersonId) {
+    const topId = normalizeGenId(topPersonId);
+    const allPeople = Object.values(currentPeopleMap || {});
+
+    for (const other of allPeople) {
+        const otherId = normalizeGenId(other && (other.person_id ?? other.id));
+        if (!otherId || otherId === topId) continue;
+
+        const otherG = lastComputedGen[otherId] !== undefined ? Number(lastComputedGen[otherId]) : 0;
+        const baseGen = Number.isFinite(otherG) ? otherG : 0;
+        await patchPersonGeneration(otherId, baseGen + 1);
+    }
+
+    if (topId) {
+        await patchPersonGeneration(topId, 0);
     }
 }
 
 async function movePersonGeneration(delta) {
-    const pid = contextTargetPersonId;
-    if (!currentPeopleMap[pid]) return;
+    const pid = normalizeGenId(contextTargetPersonId);
+    if (!pid || !currentPeopleMap || !currentPeopleMap[pid]) return;
 
-    if (delta === 0) {
-        await fetch('/api/individuals/' + pid + '/gen', {
-            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ manual_gen: null })
-        });
-        loadTreeData();
-        return;
+    try {
+        if (delta === 0) {
+            await patchPersonGeneration(pid, null);
+            await loadTreeData();
+            return;
+        }
+
+        const currentGenRaw = lastComputedGen[pid] !== undefined ? Number(lastComputedGen[pid]) : 0;
+        const currentGen = Number.isFinite(currentGenRaw) ? currentGenRaw : 0;
+
+        if (delta < 0 && currentGen === 0) {
+            await shiftAllDownExcept(pid);
+            await loadTreeData();
+            return;
+        }
+
+        const nextGen = Math.max(0, currentGen + Number(delta || 0));
+        await patchPersonGeneration(pid, nextGen);
+        await loadTreeData();
+    } catch (err) {
+        console.error('[movePersonGeneration]', err);
+        alert('שגיאה בשינוי דור: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
     }
-
-    const currentGen = lastComputedGen[pid] !== undefined ? lastComputedGen[pid] : 0;
-    if (delta < 0 && currentGen === 0) {
-        await shiftAllDownExcept(pid);
-        loadTreeData();
-        return;
-    }
-
-    await fetch('/api/individuals/' + pid + '/gen', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ manual_gen: Math.max(0, currentGen + delta) })
-    });
-    loadTreeData();
 }
 
-async function setDirectGeneration(pid, val) {
-    await fetch('/api/individuals/' + pid + '/gen', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ manual_gen: val === '' ? null : Number(val) })
-    });
-    document.getElementById('bioModal').style.display = 'none';
-    loadTreeData();
+async function setDirectGeneration(personId, val) {
+    const pid = normalizeGenId(personId);
+    if (!pid) return;
+
+    try {
+        const parsedVal = (val === '' || val === null || val === undefined) ? null : Number(val);
+        if (parsedVal !== null && !Number.isFinite(parsedVal)) {
+            alert('נא להזין מספר דור תקין');
+            return;
+        }
+
+        await patchPersonGeneration(pid, parsedVal);
+        const bioModal = document.getElementById('bioModal');
+        if (bioModal) bioModal.style.display = 'none';
+        await loadTreeData();
+    } catch (err) {
+        console.error('[setDirectGeneration]', err);
+        alert('שגיאה בהגדרת דור ישיר: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    }
 }
 
 function openDisconnectModal() {
-    const pid = contextTargetPersonId;
-    const person = currentPeopleMap[pid];
+    const pid = normalizeGenId(contextTargetPersonId);
+    const person = currentPeopleMap && currentPeopleMap[pid];
     if (!person) return;
-    document.getElementById('discTitle').textContent = '✂️ ניתוק קשרים עבור: ' + formatFullName(person);
+
+    const titleEl = document.getElementById('discTitle');
+    if (titleEl) {
+        titleEl.textContent = '✂️ ניתוק קשרים עבור: ' + getGenPersonName(person);
+    }
+
     const list = document.getElementById('discList');
+    if (!list) return;
     list.innerHTML = '';
 
-    currentUnions.filter(u => u.partner_1_id === pid || u.partner_2_id === pid).forEach(u => {
-        const otherId = u.partner_1_id === pid ? u.partner_2_id : u.partner_1_id;
+    (currentUnions || []).forEach(function (u) {
+        const p1 = normalizeGenId(u.partner_1_id);
+        const p2 = normalizeGenId(u.partner_2_id);
+        if (p1 !== pid && p2 !== pid) return;
+
+        const otherId = p1 === pid ? p2 : p1;
         const other = currentPeopleMap[otherId];
-        if (other) {
-            list.innerHTML += '<div class="rel-row"><span>💍/💔 זוגיות עם: <strong>' + formatFullName(other) + '</strong></span>' +
-                '<button type="button" onclick="removeUnion(' + u.union_id + ')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button></div>';
+        const unionId = normalizeGenId(u.union_id ?? u.id);
+        if (other && unionId) {
+            list.innerHTML +=
+                '<div class="rel-row">' +
+                '<span>💍/💔 זוגיות עם: <strong>' + getGenPersonName(other) + '</strong></span>' +
+                '<button type="button" onclick="removeUnion(\'' + unionId.replace(/'/g, "\\'") + '\')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button>' +
+                '</div>';
         }
     });
 
-    currentRelationships.filter(r => r.child_id === pid).forEach(r => {
-        const parent = currentPeopleMap[r.parent_id];
+    (currentRelationships || []).forEach(function (r) {
+        const parentId = normalizeGenId(r.parent_id);
+        const childId = normalizeGenId(r.child_id);
+        if (childId !== pid) return;
+
+        const parent = currentPeopleMap[parentId];
         if (parent) {
-            list.innerHTML += '<div class="rel-row"><span>⬆️ הורה: <strong>' + formatFullName(parent) + '</strong></span>' +
-                '<button type="button" onclick="removeRel(\'' + r.parent_id + '\', \'' + pid + '\')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button></div>';
+            list.innerHTML +=
+                '<div class="rel-row">' +
+                '<span>⬆️ הורה: <strong>' + getGenPersonName(parent) + '</strong></span>' +
+                '<button type="button" onclick="removeRel(\'' + parentId.replace(/'/g, "\\'") + '\', \'' + pid.replace(/'/g, "\\'") + '\')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button>' +
+                '</div>';
         }
     });
 
-    currentRelationships.filter(r => r.parent_id === pid).forEach(r => {
-        const child = currentPeopleMap[r.child_id];
+    (currentRelationships || []).forEach(function (r) {
+        const parentId = normalizeGenId(r.parent_id);
+        const childId = normalizeGenId(r.child_id);
+        if (parentId !== pid) return;
+
+        const child = currentPeopleMap[childId];
         if (child) {
-            list.innerHTML += '<div class="rel-row"><span>⬇️ ילד/ה: <strong>' + formatFullName(child) + '</strong></span>' +
-                '<button type="button" onclick="removeRel(\'' + pid + '\', \'' + r.child_id + '\')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button></div>';
+            list.innerHTML +=
+                '<div class="rel-row">' +
+                '<span>⬇️ ילד/ה: <strong>' + getGenPersonName(child) + '</strong></span>' +
+                '<button type="button" onclick="removeRel(\'' + pid.replace(/'/g, "\\'") + '\', \'' + childId.replace(/'/g, "\\'") + '\')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button>' +
+                '</div>';
         }
     });
 
-    if (!list.innerHTML) list.innerHTML = '<p>אין קשרים מחוברים לאדם זה.</p>';
-    document.getElementById('disconnectModal').style.display = 'flex';
+    if (!list.innerHTML) {
+        list.innerHTML = '<p>אין קשרים מחוברים לאדם זה.</p>';
+    }
+
+    const discModal = document.getElementById('disconnectModal');
+    if (discModal) discModal.style.display = 'flex';
 }
 
 async function removeUnion(unionId) {
-    await fetch('/api/unions/' + unionId, { method: 'DELETE' });
-    document.getElementById('disconnectModal').style.display = 'none';
-    loadTreeData();
+    const uid = normalizeGenId(unionId);
+    if (!uid) return;
+
+    try {
+        const res = await fetch('/api/unions/' + encodeURIComponent(uid), {
+            method: 'DELETE'
+        });
+        if (!res.ok) {
+            const errData = await res.json().catch(function () { return {}; });
+            throw new Error(errData.error || ('שגיאה בניתוק זוגיות (' + res.status + ')'));
+        }
+
+        const discModal = document.getElementById('disconnectModal');
+        if (discModal) discModal.style.display = 'none';
+        await loadTreeData();
+    } catch (err) {
+        console.error('[removeUnion]', err);
+        alert('שגיאה בניתוק זוגיות: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    }
 }
 
 async function removeRel(parentId, childId) {
-    await fetch('/api/trees/' + currentTreeId + '/relationships', {
-        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parent_id: parentId, child_id: childId })
-    });
-    document.getElementById('disconnectModal').style.display = 'none';
-    loadTreeData();
+    const treeId = normalizeGenId(currentTreeId);
+    const pid = normalizeGenId(parentId);
+    const cid = normalizeGenId(childId);
+    if (!treeId || !pid || !cid) return;
+
+    try {
+        const res = await fetch('/api/trees/' + encodeURIComponent(treeId) + '/relationships', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ parent_id: pid, child_id: cid })
+        });
+        if (!res.ok) {
+            const errData = await res.json().catch(function () { return {}; });
+            throw new Error(errData.error || ('שגיאה בניתוק קשר (' + res.status + ')'));
+        }
+
+        const discModal = document.getElementById('disconnectModal');
+        if (discModal) discModal.style.display = 'none';
+        await loadTreeData();
+    } catch (err) {
+        console.error('[removeRel]', err);
+        alert('שגיאה בניתוק קשר: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    }
 }
