@@ -484,19 +484,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
 
         if (parentPositions.length === 0 || childPositions.length === 0) return;
 
-        let parentX;
-        let parentY;
-        if (parentPositions.length >= 2) {
-            const pA = parentPositions[0];
-            const pB = parentPositions[1];
-            parentX = (pA.x + pB.x + cardW) / 2;
-            parentY = Math.max(pA.y, pB.y) + cardH / 2;
-        } else {
-            const single = parentPositions[0];
-            parentX = single.x + cardW / 2;
-            parentY = single.y + cardH;
-        }
-
         const maxParentBottom = Math.max.apply(
             null,
             parentPositions.map(function (p) { return p.y + cardH; })
@@ -506,14 +493,25 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             childPositions.map(function (item) { return item.p.y; })
         );
 
+        let parentX;
+        let parentY;
+        if (parentPositions.length >= 2) {
+            const pA = parentPositions[0];
+            const pB = parentPositions[1];
+            parentX = (pA.x + pB.x + cardW) / 2;
+            parentY = maxParentBottom;
+        } else {
+            const single = parentPositions[0];
+            parentX = single.x + cardW / 2;
+            parentY = single.y + cardH;
+        }
+
         const gapStart = maxParentBottom + 16;
-        const gapEnd = Math.max(gapStart + 24, minChildTopY - 14);
+        const gapEnd = Math.max(gapStart + 26, minChildTopY - 14);
         const bandKey = Math.round(maxParentBottom / 50) + '_' + Math.round(minChildTopY / 50);
         const laneIdx = groupIndexPerBand.get(bandKey) || 0;
         groupIndexPerBand.set(bandKey, laneIdx + 1);
 
-        const usableHeight = Math.max(20, gapEnd - gapStart);
-        // קו האחים הכחול יושב קרוב לראשי הילדים עם היסט עדין למניעת חפיפה
         const siblingBusY = Math.round(gapEnd - 8 - (laneIdx % 3) * 5);
 
         const childXs = childPositions.map(function (item) { return item.p.x + cardW / 2; });
@@ -522,7 +520,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const groupTargetX = (siblingMinX + siblingMaxX) / 2;
         const parentAndGroupNodes = childIds.concat(parentIds).join(',');
 
-        // 1. ירידה נקייה מההורה/זוג אל פס האחים של הקבוצה
+        // 1. ירידה נקייה מתחתית כרטיס ההורה/זוג אל פס האחים של הקבוצה
         elements.push(
             '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentY + '" x2="' + parentX + '" y2="' + siblingBusY + '" stroke="#94a3b8" stroke-width="1.8" opacity="0.72"></line>'
         );
