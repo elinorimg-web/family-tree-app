@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>מערכת אילנות יוחסין</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌳</text></svg>">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌳</text></svg>">
     <link rel="stylesheet" href="style.css">
     <style>
         #contextMenu.popup-menu {
@@ -177,7 +177,7 @@
             </div>
             <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px;">
                 <button id="btnAddPerson" type="button">+ הוסף אדם לאילן</button>
-                <button id="btnDeleteEditingPerson" type="button" style="background: #dc2626; display: none;" onclick="if (typeof editingPersonId !== 'undefined' && editingPersonId && typeof deletePerson === 'function') deletePerson(editingPersonId);">🗑️ מחק רשומה</button>
+                <button id="btnDeleteEditingPerson" type="button" style="background: #dc2626; display: none;" onclick="if (typeof window.editingPersonId !== 'undefined' && window.editingPersonId && typeof deletePerson === 'function') deletePerson(window.editingPersonId);">🗑️ מחק רשומה</button>
                 <button id="btnCancelEdit" type="button" style="background: #64748b; display: none;">ביטול</button>
             </div>
         </div>
@@ -186,8 +186,8 @@
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
                 <h2 id="printTreeTitle" style="margin:0;">🖼️ תרשים אילן היוחסין</h2>
                 <div class="no-print" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                    <button type="button" onclick="addExtraGenerationRow()" style="background:#4f46e5;">+ הוסף שורת דור</button>
-                    <button type="button" id="btnResetFocus" onclick="resetBranchFocus()" style="background:#d97706; display:none;">🌐 הצג את כל האילן</button>
+                    <button type="button" onclick="if (typeof addExtraGenerationRow === 'function') addExtraGenerationRow();" style="background:#4f46e5;">+ הוסף שורת דור</button>
+                    <button type="button" id="btnResetFocus" onclick="if (typeof resetBranchFocus === 'function') resetBranchFocus();" style="background:#d97706; display:none;">🌐 הצג את כל האילן</button>
                     <button type="button" onclick="window.print()" style="background:#0f766e;">🖨️ הדפס / שמור כ-PDF</button>
                 </div>
             </div>
@@ -223,12 +223,12 @@
     </div>
 </div>
 
-<div id="contextMenu" class="no-print popup-menu" style="display:none; position:fixed; background:white; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 4px 15px rgba(0,0,0,0.15); z-index:1000; min-width:225px; overflow:hidden;">
-    <div style="background:#f1f5f9; padding:8px 12px; font-size:12px; font-weight:bold; color:#475569; border-bottom:1px solid #e2e8f0;" id="ctxHeader">פעולות</div>
+<div id="contextMenu" class="no-print popup-menu" style="display:none;">
+    <div id="ctxHeader">פעולות</div>
     <div class="ctx-item" style="background:#eff6ff; color:#1d4ed8; font-weight:bold;" onclick="movePersonGeneration(1)">⬇️ הורד דור אחד למטה</div>
     <div class="ctx-item" style="background:#eff6ff; color:#1d4ed8; font-weight:bold;" onclick="movePersonGeneration(-1)">⬆️ העלה דור אחד למעלה</div>
     <div class="ctx-item" style="font-size:12px; color:#64748b;" onclick="movePersonGeneration(0)">🔄 אפס מיקום דור אוטומטי</div>
-    <div class="ctx-item" style="background:#fffbeb; color:#b45309; font-weight:bold;" onclick="focusOnBranch()">🔍 התמקד בענף של אדם זה</div>
+    <div class="ctx-item" style="background:#fffbeb; color:#b45309; font-weight:bold;" onclick="if (typeof focusOnBranch === 'function') focusOnBranch();">🔍 התמקד בענף של אדם זה</div>
     <div class="ctx-item" onclick="startRelativeAdd('spouse_married')">💍 הוסף/חבר בן/בת זוג (נשואים)</div>
     <div class="ctx-item" onclick="startRelativeAdd('spouse_divorced')">💔 הוסף/חבר גרוש/ה (קו מקווקו)</div>
     <div class="ctx-item" onclick="startRelativeAdd('father')">👨 הוסף/חבר אבא</div>
@@ -274,4 +274,19 @@
     </div>
 </div>
 
-<div id="disconnectModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.
+<div id="disconnectModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
+    <div class="modal-box">
+        <h3 id="discTitle" style="margin-top:0; color:#dc2626;">✂️ ניתוק קשרים</h3>
+        <div id="discList"></div>
+        <div style="display:flex; justify-content:flex-end; margin-top:15px;">
+            <button type="button" onclick="document.getElementById('disconnectModal').style.display='none'" style="background:#64748b;">סגור</button>
+        </div>
+    </div>
+</div>
+
+<script src="ui.js"></script>
+<script src="relations.js"></script>
+<script src="gen_actions.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
