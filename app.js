@@ -446,61 +446,7 @@ async function attachPendingRelation(newPersonId, relInfo) {
         return await applyRelationBetween(relInfo.type, relInfo.targetId, newPersonId);
     }
 
-    const relType = relInfo.type;
-    const targetId = relInfo.targetId;
-
-    if (relType === 'spouse_married' || relType === 'spouse_divorced') {
-        const unionStatus = relType === 'spouse_divorced' ? 'divorced' : 'married';
-        const unionRes = await fetch('/api/trees/' + encodeURIComponent(currentTreeId) + '/unions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                partner_1_id: targetId,
-                partner_2_id: newPersonId,
-                union_status: unionStatus
-            })
-        });
-        if (!unionRes.ok) {
-            const errData = await unionRes.json().catch(function () { return {}; });
-            throw new Error(errData.error || 'שגיאה ביצירת קשר זוגיות');
-        }
-        return true;
-    }
-
-    let parentId = null;
-    let childId = null;
-
-    if (relType === 'father' || relType === 'mother') {
-        parentId = newPersonId;
-        childId = targetId;
-    } else if (relType === 'son' || relType === 'daughter' || relType === 'child') {
-        parentId = targetId;
-        childId = newPersonId;
-    } else if (relType === 'brother' || relType === 'sister') {
-        const parentRel = (currentRelationships || []).find(function (r) {
-            return String(r.child_id) === String(targetId);
-        });
-        if (parentRel) {
-            parentId = parentRel.parent_id;
-            childId = newPersonId;
-        }
-    }
-
-    if (parentId && childId) {
-        const relRes = await fetch('/api/trees/' + encodeURIComponent(currentTreeId) + '/relationships', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                parent_id: parentId,
-                child_id: childId
-            })
-        });
-        if (!relRes.ok) {
-            const errData = await relRes.json().catch(function () { return {}; });
-            throw new Error(errData.error || 'שגיאה ביצירת קשר הורה-ילד');
-        }
-    }
-    return true;
+    return false;
 }
 
 async function handleSavePerson() {
@@ -639,11 +585,16 @@ function renderCurrentTree() {
     if (window.activeSearchHighlightPersonId && typeof highlightSearchedCardInDom === 'function') {
         highlightSearchedCardInDom(window.activeSearchHighlightPersonId);
     }
+
+    if (typeof window.updateFloatingGenerationBadge === 'function') {
+        requestAnimationFrame(window.updateFloatingGenerationBadge);
+    }
 }
 
-document.addEventListener('DOMContentLoaded', function () {
+function bindAppEvents() {
     const treeSelectEl = document.getElementById('treeSelect');
-    if (treeSelectEl) {
+    if (treeSelectEl && treeSelectEl.dataset.bound !== 'true') {
+        treeSelectEl.dataset.bound = 'true';
         treeSelectEl.addEventListener('change', async function () {
             currentTreeId = this.value || null;
             resetPersonForm();
@@ -659,17 +610,20 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     const createTreeBtn = document.getElementById('btnCreateTree');
-    if (createTreeBtn) {
+    if (createTreeBtn && createTreeBtn.dataset.bound !== 'true') {
+        createTreeBtn.dataset.bound = 'true';
         createTreeBtn.addEventListener('click', createNewTree);
     }
 
     const deleteTreeBtn = document.getElementById('btnDeleteTree');
-    if (deleteTreeBtn) {
+    if (deleteTreeBtn && deleteTreeBtn.dataset.bound !== 'true') {
+        deleteTreeBtn.dataset.bound = 'true';
         deleteTreeBtn.addEventListener('click', deleteCurrentTree);
     }
 
     const deceasedCheckbox = document.getElementById('isDeceased');
-    if (deceasedCheckbox) {
+    if (deceasedCheckbox && deceasedCheckbox.dataset.bound !== 'true') {
+        deceasedCheckbox.dataset.bound = 'true';
         deceasedCheckbox.addEventListener('change', function () {
             const deathContainer = document.getElementById('deathFieldContainer');
             if (deathContainer) {
@@ -679,19 +633,36 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     const addPersonBtn = document.getElementById('btnAddPerson');
-    if (addPersonBtn) {
+    if (addPersonBtn && addPersonBtn.dataset.bound !== 'true') {
+        addPersonBtn.dataset.bound = 'true';
         addPersonBtn.addEventListener('click', handleSavePerson);
     }
 
     const linkExistingBtn = document.getElementById('btnLinkExisting');
-    if (linkExistingBtn && typeof linkExistingPerson === 'function') {
-        linkExistingBtn.addEventListener('click', linkExistingPerson);
+    if (linkExistingBtn && linkExistingBtn.dataset.bound !== 'true') {
+        linkExistingBtn.dataset.bound = 'true';
+        linkExistingBtn.addEventListener('click', async function (e) {
+            e.preventDefault();
+            if (typeof linkExistingPerson === 'function') {
+                await linkExistingPerson();
+            }
+        });
     }
 
     const cancelEditBtn = document.getElementById('btnCancelEdit');
-    if (cancelEditBtn) {
+    if (cancelEditBtn && cancelEditBtn.dataset.bound !== 'true') {
+        cancelEditBtn.dataset.bound = 'true';
         cancelEditBtn.addEventListener('click', cancelEdit);
     }
 
+    if (typeof initRecordSearchUI === 'function') {
+        initRecordSearchUI();
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    bindAppEvents();
     loadTreesList();
 });
+
+bindAppEvents();
