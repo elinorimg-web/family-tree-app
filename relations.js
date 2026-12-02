@@ -299,11 +299,11 @@ async function resolveSiblingParents(treeId, targetId, otherPersonId) {
             return null;
         }
 
-        await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
+        await sendRelationRequest('/api/trees/' + encodeURIComponent(treeId) + '/relationships', 'POST', {
             parent_id: chosenParentId,
             child_id: targetId
         });
-        await sendRelationRequest('/api/individuals/' + chosenParentId + '/gen', 'PATCH', {
+        await sendRelationRequest('/api/individuals/' + encodeURIComponent(chosenParentId) + '/gen', 'PATCH', {
             manual_gen: targetGen - 1
         });
         return [chosenParentId];
@@ -323,7 +323,7 @@ async function resolveSiblingParents(treeId, targetId, otherPersonId) {
         return null;
     }
 
-    const createdParent = await sendRelationRequest('/api/trees/' + treeId + '/individuals', 'POST', {
+    const createdParent = await sendRelationRequest('/api/trees/' + encodeURIComponent(treeId) + '/individuals', 'POST', {
         first_name: parentFirstName,
         last_name: parentLastName || null,
         gender: parentGender,
@@ -335,11 +335,11 @@ async function resolveSiblingParents(treeId, targetId, otherPersonId) {
         throw new Error('לא התקבל מזהה תקין עבור ההורה החדש');
     }
 
-    await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
+    await sendRelationRequest('/api/trees/' + encodeURIComponent(treeId) + '/relationships', 'POST', {
         parent_id: newParentId,
         child_id: targetId
     });
-    await sendRelationRequest('/api/individuals/' + newParentId + '/gen', 'PATCH', {
+    await sendRelationRequest('/api/individuals/' + encodeURIComponent(newParentId) + '/gen', 'PATCH', {
         manual_gen: targetGen - 1
     });
 
@@ -395,8 +395,6 @@ function startRelativeAdd(relType) {
         type: relType,
         targetId: targetId
     };
-
-    console.log('[pendingRelation set]', pendingRelation);
 
     if (relType === 'brother' || relType === 'sister') {
         renderSiblingParentSelector(targetId, relType);
@@ -472,7 +470,6 @@ function startRelativeAdd(relType) {
 }
 
 async function sendRelationRequest(url, method, payload) {
-    console.log('[Relation API ->]', method, url, 'payload:', payload);
     const res = await fetch(url, {
         method: method,
         headers: { 'Content-Type': 'application/json' },
@@ -485,7 +482,6 @@ async function sendRelationRequest(url, method, payload) {
     } catch (_) {
         data = { raw: text };
     }
-    console.log('[Relation API <-]', method, url, 'status:', res.status, 'response:', data);
     if (!res.ok) {
         throw new Error(data.error || data.message || ('קוד שגיאה ' + res.status));
     }
@@ -496,8 +492,6 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
     const treeId = normalizeEntityId(currentTreeId);
     const targetId = normalizeEntityId(rawTargetId);
     const otherPersonId = normalizeEntityId(rawOtherPersonId);
-
-    console.log('[applyRelationBetween]', { relType, treeId, targetId, otherPersonId });
 
     if (!treeId || targetId === null || otherPersonId === null) {
         alert('חסרים נתונים תקינים לחיבור הקשר (אילן או מזהי אנשים).');
@@ -513,23 +507,23 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
 
     try {
         if (relType === 'father' || relType === 'mother') {
-            await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
+            await sendRelationRequest('/api/trees/' + encodeURIComponent(treeId) + '/relationships', 'POST', {
                 parent_id: otherPersonId,
                 child_id: targetId
             });
             if (targetGen === 0 && typeof shiftAllDownExcept === 'function') {
                 await shiftAllDownExcept(otherPersonId);
             } else {
-                await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+                await sendRelationRequest('/api/individuals/' + encodeURIComponent(otherPersonId) + '/gen', 'PATCH', {
                     manual_gen: targetGen - 1
                 });
             }
         } else if (relType === 'son' || relType === 'daughter' || relType === 'child') {
-            await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
+            await sendRelationRequest('/api/trees/' + encodeURIComponent(treeId) + '/relationships', 'POST', {
                 parent_id: targetId,
                 child_id: otherPersonId
             });
-            await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+            await sendRelationRequest('/api/individuals/' + encodeURIComponent(otherPersonId) + '/gen', 'PATCH', {
                 manual_gen: targetGen + 1
             });
         } else if (relType === 'brother' || relType === 'sister') {
@@ -539,13 +533,13 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
             }
 
             for (let i = 0; i < selectedParents.length; i++) {
-                await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
+                await sendRelationRequest('/api/trees/' + encodeURIComponent(treeId) + '/relationships', 'POST', {
                     parent_id: selectedParents[i],
                     child_id: otherPersonId
                 });
             }
 
-            await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+            await sendRelationRequest('/api/individuals/' + encodeURIComponent(otherPersonId) + '/gen', 'PATCH', {
                 manual_gen: targetGen
             });
         } else if (relType === 'spouse_married' || relType === 'spouse_divorced') {
@@ -555,9 +549,8 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
                 partner_2_id: otherPersonId,
                 union_status: status
             };
-            console.log('[Creating Union]', unionPayload, 'targetGen:', targetGen);
-            await sendRelationRequest('/api/trees/' + treeId + '/unions', 'POST', unionPayload);
-            await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
+            await sendRelationRequest('/api/trees/' + encodeURIComponent(treeId) + '/unions', 'POST', unionPayload);
+            await sendRelationRequest('/api/individuals/' + encodeURIComponent(otherPersonId) + '/gen', 'PATCH', {
                 manual_gen: targetGen
             });
         }
