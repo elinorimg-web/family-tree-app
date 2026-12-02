@@ -10,15 +10,28 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
 
+function stripSslQueryParams(rawUrl) {
+    try {
+        const parsed = new URL(rawUrl);
+        parsed.searchParams.delete('sslmode');
+        parsed.searchParams.delete('sslrootcert');
+        parsed.searchParams.delete('sslcert');
+        parsed.searchParams.delete('sslkey');
+        return parsed.toString();
+    } catch (_) {
+        return rawUrl
+            .replace(/([?&])(sslmode|sslrootcert|sslcert|sslkey)=[^&]*/gi, '$1')
+            .replace(/[?&]$/, '');
+    }
+}
+
 function buildPoolConfigFromUrl(rawInput) {
     if (!rawInput || typeof rawInput !== 'string') return null;
 
     let s = rawInput.trim();
-    // הסרת קידומת כמו "DATABASE_URL=" או "psql " אם הועתקה בטעות
     s = s.replace(/^DATABASE_URL\s*=\s*/i, '').replace(/^psql\s+/i, '').trim();
     s = s.replace(/^["'`]+|["'`]+$/g, '').trim();
 
-    // חילוץ מחרוזת postgres:// או postgresql:// אם יש טקסט סביבה
     const schemeMatch = s.match(/postgres(?:ql)?:\/\/[^\s"'`]+/i);
     if (schemeMatch) {
         s = schemeMatch[0];
@@ -26,54 +39,18 @@ function buildPoolConfigFromUrl(rawInput) {
 
     if (!s) return null;
 
-    // ניסיון פרסינג רגיל
-    try {
-        const parsed = new URL(s);
-        const useSsl =
-            parsed.searchParams.get('sslmode') === 'require' ||
-            parsed.hostname.includes('render.com') ||
-            process.env.PGSSLMODE === 'require' ||
-            process.env.NODE_ENV === 'production';
+    const cleanUrl = stripSslQueryParams(s);
+    const useSsl =
+        s.includes('sslmode=require') ||
+        s.includes('aivencloud.com') ||
+        s.includes('render.com') ||
+        process.env.PGSSLMODE === 'require' ||
+        process.env.NODE_ENV === 'production';
 
-        return {
-            connectionString: s,
-            ssl: useSsl ? { rejectUnauthorized: false } : false
-        };
-    } catch (_) {
-        // ניסיון חילוץ ידני של user:password@host:port/db (מטפל בסיסמאות עם תווים מיוחדים)
-        const manualMatch = s.match(/^postgres(?:ql)?:\/\/([^:\/@]+):([^@]+)@([^:\/?#]+)(?::(\d+))?\/([^?]+)(?:\?(.*))?$/i);
-        if (manualMatch) {
-            const [, rawUser, rawPass, host, rawPort, dbName, queryStr] = manualMatch;
-            const user = decodeURIComponent(rawUser);
-            let password = rawPass;
-            try {
-                password = decodeURIComponent(rawPass);
-            } catch (_) {
-                password = rawPass;
-            }
-            const port = rawPort ? Number(rawPort) : 5432;
-            const database = decodeURIComponent(dbName);
-            const useSsl =
-                (queryStr && queryStr.includes('sslmode=require')) ||
-                host.includes('render.com') ||
-                process.env.PGSSLMODE === 'require' ||
-                process.env.NODE_ENV === 'production';
-
-            return {
-                user,
-                password,
-                host,
-                port,
-                database,
-                ssl: useSsl ? { rejectUnauthorized: false } : false
-            };
-        }
-
-        return {
-            connectionString: s,
-            ssl: { rejectUnauthorized: false }
-        };
-    }
+    return {
+        connectionString: cleanUrl,
+        ssl: useSsl ? { rejectUnauthorized: false } : false
+    };
 }
 
 const poolConfig = buildPoolConfigFromUrl(process.env.DATABASE_URL);
