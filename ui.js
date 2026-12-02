@@ -2,6 +2,27 @@ let focusedPersonId = null;
 let extraEmptyRows = 0;
 let searchAbortController = null;
 
+function getSafePeopleMap() {
+    if (typeof currentPeopleMap !== 'undefined' && currentPeopleMap && typeof currentPeopleMap === 'object') {
+        return currentPeopleMap;
+    }
+    return {};
+}
+
+function getSafeRelationships() {
+    if (typeof currentRelationships !== 'undefined' && Array.isArray(currentRelationships)) {
+        return currentRelationships;
+    }
+    return [];
+}
+
+function getSafeUnions() {
+    if (typeof currentUnions !== 'undefined' && Array.isArray(currentUnions)) {
+        return currentUnions;
+    }
+    return [];
+}
+
 function formatFullName(p) {
     if (!p) return '';
     const first = (p.first_name || '').trim();
@@ -22,7 +43,7 @@ function addExtraGenerationRow() {
 }
 
 function focusOnBranch() {
-    focusedPersonId = contextTargetPersonId;
+    focusedPersonId = typeof contextTargetPersonId !== 'undefined' ? contextTargetPersonId : null;
     const menu = document.getElementById('contextMenu');
     if (menu) menu.style.display = 'none';
     const resetBtn = document.getElementById('btnResetFocus');
@@ -46,15 +67,15 @@ function highlightConnections(personId) {
     document.querySelectorAll('.tree-edge').forEach(el => {
         const linked = (el.dataset.nodes || '').split(',').map(s => s.trim());
         const isLinked = linked.includes(pidStr);
-        el.style.opacity = isLinked ? '1' : '0.1';
+        el.style.opacity = isLinked ? '1' : '0.12';
         if (isLinked) el.setAttribute('stroke-width', '3.5');
     });
 }
 
 function clearHighlights() {
     document.querySelectorAll('.tree-edge').forEach(el => {
-        el.style.opacity = '0.9';
-        el.setAttribute('stroke-width', '2.2');
+        el.style.opacity = '0.92';
+        el.setAttribute('stroke-width', '2.4');
     });
 }
 
@@ -131,12 +152,13 @@ function focusOnPersonCard(personId) {
     const pidStr = String(personId);
     window.activeSearchHighlightPersonId = pidStr;
 
-    if (focusedPersonId && typeof currentPeopleMap === 'object' && currentPeopleMap[pidStr]) {
+    const peopleMap = getSafePeopleMap();
+    if (focusedPersonId && peopleMap[pidStr]) {
         const subset = getBranchSubset(
             focusedPersonId,
-            currentPeopleMap,
-            typeof currentRelationships !== 'undefined' ? currentRelationships : [],
-            typeof currentUnions !== 'undefined' ? currentUnions : []
+            peopleMap,
+            getSafeRelationships(),
+            getSafeUnions()
         );
         if (!subset[pidStr]) {
             resetBranchFocus();
@@ -390,7 +412,7 @@ function computeExactGenerations(people, rels, unionsList) {
 }
 
 function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChild) {
-    const lines = [];
+    const elements = [];
 
     (unionsList || []).forEach(u => {
         const p1 = pos[String(u.partner_1_id)];
@@ -407,44 +429,90 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const strokeColor = isDivorced ? '#dc2626' : '#475569';
         const nodesAttr = `${u.partner_1_id},${u.partner_2_id}`;
 
-        lines.push(
-            `<line class="tree-edge" data-nodes="${escapeSearchHtml(nodesAttr)}" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${strokeColor}" stroke-width="2.2" opacity="0.9"${dashAttr}></line>`
+        elements.push(
+            `<line class="tree-edge" data-nodes="${escapeSearchHtml(nodesAttr)}" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${strokeColor}" stroke-width="2.4" opacity="0.92"${dashAttr}></line>`
         );
     });
 
+    // קיבוץ ילדים לפי קבוצת ההורים המשותפת שלהם כך שילד אחד או כמה אחים יתחברו בצורה ברורה ומסודרת
+    const groupsByParentKey = new Map();
     Object.entries(parentsByChild || {}).forEach(([childId, pIds]) => {
         const cPos = pos[String(childId)];
         if (!cPos || !pIds || pIds.length === 0) return;
-
-        const validParents = pIds.map(pid => ({ pid, p: pos[String(pid)] })).filter(item => item.p);
+        const validParents = pIds.map(pid => String(pid)).filter(pid => pos[pid]);
         if (validParents.length === 0) return;
 
-        const childTopX = cPos.x + cardW / 2;
-        const childTopY = cPos.y;
+        const sortedKey = [...validParents].sort().join('|');
+        if (!groupsByParentKey.has(sortedKey)) {
+            groupsByParentKey.set(sortedKey, {
+                parentIds: validParents,
+                childIds: []
+            });
+        }
+        groupsByParentKey.get(sortedKey).childIds.push(String(childId));
+    });
+
+    groupsByParentKey.forEach(group => {
+        const { parentIds, childIds } = group;
+        const parentPositions = parentIds.map(pid => pos[pid]).filter(Boolean);
+        const childPositions = childIds
+            .map(cid => ({ cid, p: pos[cid] }))
+            .filter(item => item.p)
+            .sort((a, b) => a.p.x - b.p.x);
+
+        if (parentPositions.length === 0 || childPositions.length === 0) return;
 
         let anchorX;
         let anchorY;
-        if (validParents.length >= 2) {
-            const first = validParents[0].p;
-            const second = validParents[1].p;
-            anchorX = (first.x + second.x + cardW) / 2;
-            anchorY = Math.max(first.y, second.y) + cardH / 2;
+        if (parentPositions.length >= 2) {
+            const pA = parentPositions[0];
+            const pB = parentPositions[1];
+            anchorX = (pA.x + pB.x + cardW) / 2;
+            anchorY = Math.max(pA.y, pB.y) + cardH / 2;
         } else {
-            const single = validParents[0].p;
+            const single = parentPositions[0];
             anchorX = single.x + cardW / 2;
             anchorY = single.y + cardH;
         }
 
-        const midY = (anchorY + childTopY) / 2;
-        const nodesAttr = [childId, ...validParents.map(v => v.pid)].join(',');
-        const d = `M ${anchorX} ${anchorY} L ${anchorX} ${midY} L ${childTopX} ${midY} L ${childTopX} ${childTopY}`;
+        const firstChildTopY = childPositions[0].p.y;
+        const midY = (anchorY + firstChildTopY) / 2;
+        const allNodesAttr = [...childIds, ...parentIds].join(',');
 
-        lines.push(
-            `<path class="tree-edge" data-nodes="${escapeSearchHtml(nodesAttr)}" d="${d}" fill="none" stroke="#64748b" stroke-width="2.2" opacity="0.9"></path>`
+        // קו ירידה מההורה/זוג אל קו הביניים האופקי
+        elements.push(
+            `<line class="tree-edge" data-nodes="${escapeSearchHtml(allNodesAttr)}" x1="${anchorX}" y1="${anchorY}" x2="${anchorX}" y2="${midY}" stroke="#64748b" stroke-width="2.4" opacity="0.92"></line>`
         );
+
+        if (childPositions.length === 1) {
+            const singleChildX = childPositions[0].p.x + cardW / 2;
+            const singleChildY = childPositions[0].p.y;
+            const d = `M ${anchorX} ${midY} L ${singleChildX} ${midY} L ${singleChildX} ${singleChildY}`;
+            elements.push(
+                `<path class="tree-edge" data-nodes="${escapeSearchHtml(allNodesAttr)}" d="${d}" fill="none" stroke="#64748b" stroke-width="2.4" opacity="0.92"></path>`
+            );
+        } else {
+            const childXs = childPositions.map(item => item.p.x + cardW / 2);
+            const minChildX = Math.min(...childXs, anchorX);
+            const maxChildX = Math.max(...childXs, anchorX);
+
+            // קו רוחב משותף לאחים מאותם הורים
+            elements.push(
+                `<line class="tree-edge" data-nodes="${escapeSearchHtml(allNodesAttr)}" x1="${minChildX}" y1="${midY}" x2="${maxChildX}" y2="${midY}" stroke="#64748b" stroke-width="2.4" opacity="0.92"></line>`
+            );
+
+            childPositions.forEach(item => {
+                const cx = item.p.x + cardW / 2;
+                const cy = item.p.y;
+                const nodePair = `${item.cid},${parentIds.join(',')}`;
+                elements.push(
+                    `<line class="tree-edge" data-nodes="${escapeSearchHtml(nodePair)}" x1="${cx}" y1="${midY}" x2="${cx}" y2="${cy}" stroke="#64748b" stroke-width="2.4" opacity="0.92"></line>`
+                );
+            });
+        }
     });
 
-    return `<svg width="${maxW}" height="${totalH}" viewBox="0 0 ${maxW} ${totalH}" style="position:absolute; top:0; left:0; pointer-events:none; z-index:5;">${lines.join('')}</svg>`;
+    return `<svg width="${maxW}" height="${totalH}" viewBox="0 0 ${maxW} ${totalH}" style="position:absolute; top:0; left:0; pointer-events:none; z-index:8;">${elements.join('')}</svg>`;
 }
 
 function buildPersonCardHTML(p, x, y) {
@@ -593,7 +661,8 @@ function drawExactTree(allPeopleMap, relationships, unionsList) {
 }
 
 function showPersonDetails(personId) {
-    const p = (currentPeopleMap && (currentPeopleMap[personId] || currentPeopleMap[String(personId)])) || null;
+    const peopleMap = getSafePeopleMap();
+    const p = (peopleMap && (peopleMap[personId] || peopleMap[String(personId)])) || null;
     if (!p) return;
 
     const modal = document.getElementById('bioModal');
@@ -768,7 +837,7 @@ async function openTreesSummaryModal() {
             }
         });
 
-        Object.values(currentPeopleMap || {}).forEach(p => {
+        Object.values(getSafePeopleMap()).forEach(p => {
             const ln = (p && p.last_name ? String(p.last_name) : '').trim();
             if (ln && !ln.includes('?') && !surnamesMap.has(ln)) {
                 surnamesMap.set(ln, 1);
