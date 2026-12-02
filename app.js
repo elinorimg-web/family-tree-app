@@ -558,52 +558,62 @@ async function loadTreeData() {
         titleEl.textContent = treeName ? ('🖼️ תרשים אילן היוחסין - ' + treeName) : '🖼️ תרשים אילן היוחסין';
     }
 
-    const url = '/api/trees/' + encodeURIComponent(currentTreeId) + '/full?t=' + Date.now();
-    const res = await fetch(url, { cache: 'no-store' });
-    const data = await res.json();
+    try {
+        const url = '/api/trees/' + encodeURIComponent(currentTreeId) + '/full?t=' + Date.now();
+        const res = await fetch(url, { cache: 'no-store' });
+        const data = await res.json().catch(function () { return {}; });
 
-    if (!res.ok) {
-        throw new Error(data.error || ('שגיאה בטעינת נתוני האילן (' + res.status + ')'));
-    }
-
-    const peopleList = Array.isArray(data.people) ? data.people : [];
-    const nextPeopleMap = {};
-    peopleList.forEach(function (p) {
-        const pid = normalizeId(p && (p.person_id ?? p.id));
-        if (p && pid) {
-            const normalizedPerson = Object.assign({}, p, {
-                person_id: pid,
-                tree_id: normalizeId(p.tree_id) || normalizeId(currentTreeId)
-            });
-            nextPeopleMap[pid] = normalizedPerson;
+        if (!res.ok) {
+            throw new Error(data.error || ('שגיאה בטעינת נתוני האילן (' + res.status + ')'));
         }
-    });
 
-    currentPeopleMap = nextPeopleMap;
-    currentRelationships = (Array.isArray(data.relationships) ? data.relationships : []).map(function (r) {
-        return Object.assign({}, r, {
-            parent_id: normalizeId(r.parent_id),
-            child_id: normalizeId(r.child_id),
-            tree_id: normalizeId(r.tree_id) || normalizeId(currentTreeId)
+        const peopleList = Array.isArray(data.people) ? data.people : [];
+        const nextPeopleMap = {};
+        peopleList.forEach(function (p) {
+            const pid = normalizeId(p && (p.person_id ?? p.id));
+            if (p && pid) {
+                const normalizedPerson = Object.assign({}, p, {
+                    person_id: pid,
+                    tree_id: normalizeId(p.tree_id) || normalizeId(currentTreeId)
+                });
+                nextPeopleMap[pid] = normalizedPerson;
+            }
         });
-    });
-    currentUnions = (Array.isArray(data.unions) ? data.unions : []).map(function (u) {
-        return Object.assign({}, u, {
-            partner_1_id: normalizeId(u.partner_1_id),
-            partner_2_id: normalizeId(u.partner_2_id),
-            tree_id: normalizeId(u.tree_id) || normalizeId(currentTreeId)
+
+        currentPeopleMap = nextPeopleMap;
+        currentRelationships = (Array.isArray(data.relationships) ? data.relationships : []).map(function (r) {
+            return Object.assign({}, r, {
+                parent_id: normalizeId(r.parent_id),
+                child_id: normalizeId(r.child_id),
+                tree_id: normalizeId(r.tree_id) || normalizeId(currentTreeId)
+            });
         });
-    });
+        currentUnions = (Array.isArray(data.unions) ? data.unions : []).map(function (u) {
+            return Object.assign({}, u, {
+                partner_1_id: normalizeId(u.partner_1_id),
+                partner_2_id: normalizeId(u.partner_2_id),
+                tree_id: normalizeId(u.tree_id) || normalizeId(currentTreeId)
+            });
+        });
 
-    console.log('[loadTreeData] loaded:', {
-        treeId: currentTreeId,
-        peopleCount: Object.keys(currentPeopleMap).length,
-        relationshipsCount: currentRelationships.length,
-        unionsCount: currentUnions.length,
-        unions: currentUnions
-    });
+        console.log('[loadTreeData] loaded:', {
+            treeId: currentTreeId,
+            peopleCount: Object.keys(currentPeopleMap).length,
+            relationshipsCount: currentRelationships.length,
+            unionsCount: currentUnions.length,
+            unions: currentUnions
+        });
 
-    renderCurrentTree();
+        renderCurrentTree();
+    } catch (err) {
+        console.error('[loadTreeData] error:', err);
+        const diagramEl = document.getElementById('treeDiagram');
+        if (diagramEl) {
+            diagramEl.innerHTML = '<div style="padding:16px; color:#dc2626; font-weight:700;">לא ניתן לטעון את נתוני האילן: ' +
+                (typeof escapeSearchHtml === 'function' ? escapeSearchHtml(err && err.message ? err.message : 'שגיאת רשת') : (err && err.message ? err.message : 'שגיאת רשת')) +
+                '</div>';
+        }
+    }
 }
 
 function renderCurrentTree() {
