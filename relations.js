@@ -7,21 +7,29 @@ function normalizeEntityId(id) {
     return str;
 }
 
+function getPersonDisplayName(person) {
+    if (!person) return '';
+    if (typeof formatFullName === 'function') {
+        const formatted = formatFullName(person);
+        if (formatted) return formatted;
+    }
+    const parts = [person.first_name, person.last_name].filter(Boolean);
+    return parts.join(' ').trim();
+}
+
 function openContextMenu(e, personId) {
     if (e && typeof e.preventDefault === 'function') {
         e.preventDefault();
     }
+
     contextTargetPersonId = normalizeEntityId(personId);
     const p = (typeof currentPeopleMap === 'object' && currentPeopleMap)
-        ? currentPeopleMap[contextTargetPersonId] || currentPeopleMap[personId]
+        ? (currentPeopleMap[contextTargetPersonId] || currentPeopleMap[String(personId)] || currentPeopleMap[personId])
         : null;
 
     const headerEl = document.getElementById('ctxHeader');
     if (headerEl) {
-        const nameText = p
-            ? (typeof formatFullName === 'function' ? formatFullName(p) : (p.first_name || ''))
-            : '';
-        headerEl.textContent = 'קרובים עבור: ' + nameText;
+        headerEl.textContent = 'קרובים עבור: ' + getPersonDisplayName(p);
     }
 
     const menu = document.getElementById('contextMenu');
@@ -37,12 +45,17 @@ function openContextMenu(e, personId) {
 function startRelativeAdd(relType) {
     const targetId = normalizeEntityId(contextTargetPersonId);
     const target = (typeof currentPeopleMap === 'object' && currentPeopleMap && targetId !== null)
-        ? (currentPeopleMap[targetId] || currentPeopleMap[contextTargetPersonId])
+        ? (currentPeopleMap[targetId] || currentPeopleMap[String(targetId)] || currentPeopleMap[contextTargetPersonId])
         : null;
 
     if (!target || targetId === null) {
         alert('לא נבחר אדם יעד לחיבור.');
         return;
+    }
+
+    const menu = document.getElementById('contextMenu');
+    if (menu) {
+        menu.style.display = 'none';
     }
 
     if (typeof cancelEdit === 'function') {
@@ -59,10 +72,14 @@ function startRelativeAdd(relType) {
     const sel = document.getElementById('existingPersonSelect');
     if (sel) {
         sel.innerHTML = '<option value="">-- בחרי אדם קיים מהאילן --</option>';
-        Object.values(currentPeopleMap).forEach(p => {
+        Object.values(currentPeopleMap || {}).forEach(function (p) {
+            if (!p || p.person_id === undefined || p.person_id === null) return;
             if (String(p.person_id) !== String(targetId)) {
-                const label = typeof formatFullName === 'function' ? formatFullName(p) : (p.first_name || '');
-                sel.innerHTML += '<option value="' + p.person_id + '">' + label + '</option>';
+                const label = getPersonDisplayName(p);
+                const opt = document.createElement('option');
+                opt.value = String(p.person_id);
+                opt.textContent = label;
+                sel.appendChild(opt);
             }
         });
     }
@@ -100,7 +117,7 @@ function startRelativeAdd(relType) {
         child: '👶 הוספת צאצא (מין לא ידוע)'
     };
 
-    const targetName = typeof formatFullName === 'function' ? formatFullName(target) : (target.first_name || '');
+    const targetName = getPersonDisplayName(target);
     const titleEl = document.getElementById('formTitle');
     if (titleEl) {
         titleEl.textContent = (labels[relType] || 'הוספת קרוב') + ' עבור: ' + targetName;
@@ -122,7 +139,7 @@ function startRelativeAdd(relType) {
 async function sendRelationRequest(url, method, payload) {
     console.log('[Relation API ->]', method, url, 'payload:', payload);
     const res = await fetch(url, {
-        method,
+        method: method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
     });
@@ -138,6 +155,61 @@ async function sendRelationRequest(url, method, payload) {
         throw new Error(data.error || data.message || ('קוד שגיאה ' + res.status));
     }
     return data;
+}
+
+function getTargetParentsForSibling(targetId) {
+    const rels = Array.isArray(currentRelationships) ? currentRelationships : [];
+    const seen = new Set();
+    const parents = [];
+
+    rels.forEach(function (r) {
+        if (!r) return;
+        if (String(r.child_id) === String(targetId)) {
+            const pid = normalizeEntityId(r.parent_id);
+            if (pid !== null && !seen.has(String(pid))) {
+                seen.add(String(pid));
+                parents.push(pid);
+            }
+        }
+    });
+
+    return parents;
+}
+
+function promptSiblingParentsSelection(targetId, parentIds) {
+    const targetPerson = (currentPeopleMap && (currentPeopleMap[targetId] || currentPeopleMap[String(targetId)])) || null;
+    const targetName = getPersonDisplayName(targetPerson) || 'האדם שנבחר';
+
+    if (!Array.isArray(parentIds) || parentIds.length === 0) {
+        return [];
+    }
+
+    if (parentIds.length === 1) {
+        return [parentIds[0]];
+    }
+
+    const p1 = currentPeopleMap && (currentPeopleMap[parentIds[0]] || currentPeopleMap[String(parentIds[0])]);
+    const p2 = currentPeopleMap && (currentPeopleMap[parentIds[1]] || currentPeopleMap[String(parentIds[1])]);
+    const n1 = getPersonDisplayName(p1) || ('הורה 1 (' + parentIds[0] + ')');
+    const n2 = getPersonDisplayName(p2) || ('הורה 2 (' + parentIds[1] + ')');
+
+    const msg =
+        'האח/האחות עבור "' + targetName + '" — לשייך לאיזה הורה?\n' +
+        '1: ' + n1 + ' (הורה ראשון בלבד)\n' +
+        '2: ' + n2 + ' (הורה שני בלבד)\n' +
+        '3: שניהם (משני ההורים)';
+
+    const choice = window.prompt(msg, '3');
+    if (choice === null) {
+        return null;
+    }
+
+    const clean = String(choice).trim();
+    if (clean === '1') return [parentIds[0]];
+    if (clean === '2') return [parentIds[1]];
+    if (clean === '3') return parentIds.slice();
+
+    return parentIds.slice();
 }
 
 async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
@@ -184,35 +256,23 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
                 manual_gen: targetGen + 1
             });
         } else if (relType === 'brother' || relType === 'sister') {
-            const rels = Array.isArray(currentRelationships) ? currentRelationships : [];
-            const parents = rels
-                .filter(r => String(r.child_id) === String(targetId))
-                .map(r => normalizeEntityId(r.parent_id));
+            const parents = getTargetParentsForSibling(targetId);
 
             if (parents.length === 0) {
-                alert('לאדם זה עדיין לא הוגדרו הורים, ולכן לא ניתן לקשר אחים אוטומטית.');
-            } else if (parents.length === 1) {
+                alert('לאדם זה עדיין לא הוגדרו הורים באילן, ולכן לא ניתן לקשר אח/אחות אוטומטית דרך הורים.');
+                return false;
+            }
+
+            const selectedParents = promptSiblingParentsSelection(targetId, parents);
+            if (selectedParents === null) {
+                return false;
+            }
+
+            for (let i = 0; i < selectedParents.length; i++) {
                 await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
-                    parent_id: parents[0],
+                    parent_id: selectedParents[i],
                     child_id: otherPersonId
                 });
-            } else {
-                const p1 = currentPeopleMap[parents[0]];
-                const p2 = currentPeopleMap[parents[1]];
-                const n1 = typeof formatFullName === 'function' ? formatFullName(p1) : (p1?.first_name || '');
-                const n2 = typeof formatFullName === 'function' ? formatFullName(p2) : (p2?.first_name || '');
-                const choice = prompt(
-                    'למי מהורי ' + (currentPeopleMap[targetId]?.first_name || '') + ' לשייך?\n1: ' +
-                    n1 + '\n2: ' + n2 + '\n3: שניהם',
-                    '3'
-                );
-                const selected = choice === '1' ? [parents[0]] : (choice === '2' ? [parents[1]] : parents);
-                for (const pid of selected) {
-                    await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
-                        parent_id: pid,
-                        child_id: otherPersonId
-                    });
-                }
             }
 
             await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
@@ -243,8 +303,14 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
 async function linkExistingPerson() {
     const sel = document.getElementById('existingPersonSelect');
     const existingId = normalizeEntityId(sel ? sel.value : '');
-    if (!existingId || !pendingRelation) return alert('נא לבחור אדם מהרשימה');
-    const ok = await applyRelationBetween(pendingRelation.type, pendingRelation.targetId, existingId);
+    if (!existingId || !pendingRelation) {
+        alert('נא לבחור אדם מהרשימה');
+        return;
+    }
+
+    const relType = pendingRelation.type;
+    const targetId = pendingRelation.targetId;
+    const ok = await applyRelationBetween(relType, targetId, existingId);
     if (ok) {
         if (typeof cancelEdit === 'function') cancelEdit();
         if (typeof loadTreeData === 'function') await loadTreeData();
