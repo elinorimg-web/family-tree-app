@@ -4,6 +4,11 @@ function normalizeGenId(id) {
     return str || null;
 }
 
+function closeGenContextMenu() {
+    const menu = document.getElementById('contextMenu');
+    if (menu) menu.style.display = 'none';
+}
+
 function findPersonByGenId(id) {
     const key = normalizeGenId(id);
     if (!key || !currentPeopleMap || typeof currentPeopleMap !== 'object') return null;
@@ -87,6 +92,7 @@ async function shiftAllDownExcept(topPersonId) {
 
 async function movePersonGeneration(delta) {
     const pid = contextTargetPersonId;
+    closeGenContextMenu();
     const person = findPersonByGenId(pid);
     const pidKey = normalizeGenId(person ? (person.person_id ?? person.id) : pid);
     if (!person || !pidKey) return;
@@ -145,6 +151,7 @@ async function setDirectGeneration(pid, val) {
 
 function openDisconnectModal() {
     const pid = contextTargetPersonId;
+    closeGenContextMenu();
     const person = findPersonByGenId(pid);
     if (!person) return;
 
