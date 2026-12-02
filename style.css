@@ -216,12 +216,9 @@ button:disabled {
 }
 
 .floating-gen-badge {
-    position: sticky;
-    top: 10px;
-    float: right;
-    clear: both;
-    margin-right: 10px;
-    margin-bottom: -34px;
+    position: absolute;
+    top: 12px;
+    right: 12px;
     padding: 6px 14px;
     background: rgba(15, 23, 42, 0.9);
     color: #ffffff;
@@ -242,7 +239,7 @@ button:disabled {
     background: #f8fafc;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
-    padding: 20px;
+    padding: 16px;
 }
 
 .tree {
@@ -253,19 +250,25 @@ button:disabled {
 
 .svg-board {
     position: relative;
+    direction: ltr;
+    text-align: left;
 }
 
 .gen-band {
-    position: relative;
-    padding-right: 92px;
+    position: absolute;
+    left: 0;
+    border-bottom: 1px dashed #cbd5e1;
+    pointer-events: none;
+    z-index: 1;
 }
 
 .gen-label {
     position: sticky;
-    right: 8px;
+    left: 10px;
+    top: 8px;
     display: inline-block;
     padding: 3px 10px;
-    margin-bottom: 6px;
+    margin: 6px 0 0 8px;
     background: #ffffff;
     border: 1px solid #cbd5e1;
     border-radius: 999px;
@@ -278,13 +281,64 @@ button:disabled {
 
 /* כרטיסי אנשים והדגשת חיפוש */
 .node-card {
-    position: relative;
+    position: absolute;
+    width: 165px;
+    min-height: 58px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
     background: #ffffff;
-    border: 2px solid #cbd5e1;
+    border: 2px solid #94a3b8;
     border-radius: 10px;
-    padding: 8px 12px;
+    padding: 8px 10px;
     cursor: pointer;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    z-index: 10;
+    transition: box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.node-card:hover {
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+    z-index: 20;
+}
+
+.node-card.male {
+    background: #eff6ff;
+    border-color: #3b82f6;
+}
+
+.node-card.female {
+    background: #fdf2f8;
+    border-color: #ec4899;
+}
+
+.node-card.unknown-gender {
+    background: #f8fafc;
+    border-color: #64748b;
+}
+
+.node-card.deceased {
+    border-color: #0f172a;
+}
+
+.node-card.holocaust {
+    border-color: #eab308;
+    box-shadow: 0 0 0 2px #0f172a;
+}
+
+.node-card.idf {
+    border-color: #1d4ed8;
+    box-shadow: 0 0 0 2px #0f172a;
+}
+
+.node-name {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: #0f172a;
+    direction: rtl;
+    word-break: break-word;
 }
 
 .node-card.search-matched {
