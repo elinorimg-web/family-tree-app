@@ -11,6 +11,35 @@ async function resolveOrderByColumn(tableName, preferredCol) {
     return null;
 }
 
+async function safeQueryTreeRows(tableName, treeIdVal, orderByClause) {
+    const tableExistsRes = await pool.query(
+        `SELECT EXISTS (
+            SELECT 1 FROM information_schema.tables
+            WHERE table_schema = 'public' AND table_name = $1
+        ) AS exists`,
+        [tableName]
+    );
+    if (!tableExistsRes.rows[0]?.exists) {
+        return { rows: [] };
+    }
+
+    const colTypeRes = await pool.query(
+        `SELECT data_type
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'tree_id'
+         LIMIT 1`,
+        [tableName]
+    );
+    const colType = String(colTypeRes.rows[0]?.data_type || '').toLowerCase();
+
+    const whereClause = colType === 'uuid'
+        ? 'WHERE tree_id = $1::uuid'
+        : 'WHERE tree_id::text = $1::text';
+
+    const sql = `SELECT * FROM ${tableName} ${whereClause} ${orderByClause ? `ORDER BY ${orderByClause}` : ''}`;
+    return pool.query(sql, [String(treeIdVal)]);
+}
+
 app.get('/api/trees/:treeId/full', async (req, res) => {
     try {
         const rawTreeId = parseId(req.params.treeId);
@@ -18,17 +47,18 @@ app.get('/api/trees/:treeId/full', async (req, res) => {
             return res.status(400).json({ error: 'מזהה אילן לא תקין' });
         }
 
-        const treeIdType = await getColumnDataType('trees', 'tree_id');
-        const indTreeIdType = await getColumnDataType('individuals', 'tree_id');
-        const relTreeIdType = await getColumnDataType('relationships', 'tree_id');
-        const unionTreeIdType = await getColumnDataType('unions', 'tree_id');
+        const treeIdTypeRes = await pool.query(
+            `SELECT data_type
+             FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'trees' AND column_name = 'tree_id'
+             LIMIT 1`
+        );
+        const treeIdType = String(treeIdTypeRes.rows[0]?.data_type || '').toLowerCase();
+        const treeWhere = treeIdType === 'uuid'
+            ? 'WHERE tree_id = $1::uuid'
+            : 'WHERE tree_id::text = $1::text';
 
-        const treeIdParam = coerceParamForType(rawTreeId, treeIdType);
-        const indTreeIdParam = coerceParamForType(rawTreeId, indTreeIdType);
-        const relTreeIdParam = coerceParamForType(rawTreeId, relTreeIdType);
-        const unionTreeIdParam = coerceParamForType(rawTreeId, unionTreeIdType);
-
-        const treeCheck = await pool.query('SELECT * FROM trees WHERE tree_id = $1', [treeIdParam]);
+        const treeCheck = await pool.query(`SELECT * FROM trees ${treeWhere} LIMIT 1`, [String(rawTreeId)]);
         if (treeCheck.rowCount === 0) {
             return res.status(404).json({ error: 'האילן לא נמצא' });
         }
@@ -39,14 +69,10 @@ app.get('/api/trees/:treeId/full', async (req, res) => {
             resolveOrderByColumn('unions', 'union_id')
         ]);
 
-        const peopleSql = `SELECT * FROM individuals WHERE tree_id = $1 ${peopleOrder ? `ORDER BY ${peopleOrder}` : ''}`;
-        const relsSql = `SELECT * FROM relationships WHERE tree_id = $1 ${relsOrder ? `ORDER BY ${relsOrder}` : ''}`;
-        const unionsSql = `SELECT * FROM unions WHERE tree_id = $1 ${unionsOrder ? `ORDER BY ${unionsOrder}` : ''}`;
-
         const [peopleRes, relsRes, unionsRes] = await Promise.all([
-            pool.query(peopleSql, [indTreeIdParam]),
-            pool.query(relsSql, [relTreeIdParam]),
-            pool.query(unionsSql, [unionTreeIdParam])
+            safeQueryTreeRows('individuals', rawTreeId, peopleOrder),
+            safeQueryTreeRows('relationships', rawTreeId, relsOrder),
+            safeQueryTreeRows('unions', rawTreeId, unionsOrder)
         ]);
 
         res.json({
@@ -57,6 +83,10 @@ app.get('/api/trees/:treeId/full', async (req, res) => {
         });
     } catch (err) {
         console.error('[GET /api/trees/:treeId/full]', err);
-        res.status(500).json({ error: 'שגיאה בטעינת נתוני האילן', details: err.message });
+        res.status(500).json({
+            error: 'שגיאה בטעינת נתוני האילן',
+            details: err && err.message ? err.message : String(err),
+            code: err && err.code ? err.code : null
+        });
     }
 });
