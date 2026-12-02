@@ -506,15 +506,15 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             childPositions.map(function (item) { return item.p.y; })
         );
 
-        const gapStart = maxParentBottom + 14;
-        const gapEnd = Math.max(gapStart + 24, minChildTopY - 12);
-        const bandKey = Math.round(maxParentBottom / 40) + '_' + Math.round(minChildTopY / 40);
+        const gapStart = maxParentBottom + 16;
+        const gapEnd = Math.max(gapStart + 24, minChildTopY - 14);
+        const bandKey = Math.round(maxParentBottom / 50) + '_' + Math.round(minChildTopY / 50);
         const laneIdx = groupIndexPerBand.get(bandKey) || 0;
         groupIndexPerBand.set(bandKey, laneIdx + 1);
 
         const usableHeight = Math.max(20, gapEnd - gapStart);
-        // פס אחים כחול מיושר ונקי מעל ראשי הילדים, עם מרווח ברור בין קבוצות באותו מרווח
-        const siblingBusY = Math.round(gapEnd - Math.min(10, usableHeight * 0.25) - (laneIdx % 3) * 5);
+        // קו האחים הכחול יושב קרוב לראשי הילדים עם היסט עדין למניעת חפיפה
+        const siblingBusY = Math.round(gapEnd - 8 - (laneIdx % 3) * 5);
 
         const childXs = childPositions.map(function (item) { return item.p.x + cardW / 2; });
         const siblingMinX = Math.min.apply(null, childXs);
@@ -522,19 +522,19 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const groupTargetX = (siblingMinX + siblingMaxX) / 2;
         const parentAndGroupNodes = childIds.concat(parentIds).join(',');
 
-        // 1. ירידה מההורה/זוג אל פס האחים של הקבוצה
+        // 1. ירידה נקייה מההורה/זוג אל פס האחים של הקבוצה
         elements.push(
-            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentY + '" x2="' + parentX + '" y2="' + siblingBusY + '" stroke="#64748b" stroke-width="2.1" opacity="0.88"></line>'
+            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentY + '" x2="' + parentX + '" y2="' + siblingBusY + '" stroke="#94a3b8" stroke-width="1.8" opacity="0.72"></line>'
         );
 
-        // 2. חיבור אופקי ישר אל מרכז קבוצת הילדים בגובה siblingBusY (אם ההורה לא בדיוק במרכז הקבוצה)
+        // 2. חיבור אופקי קצר ומעודן מההורה למרכז קבוצת הילדים שלו בלבד
         if (Math.abs(parentX - groupTargetX) > 1) {
             elements.push(
-                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + siblingBusY + '" x2="' + groupTargetX + '" y2="' + siblingBusY + '" stroke="#64748b" stroke-width="2" opacity="0.88"></line>'
+                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + siblingBusY + '" x2="' + groupTargetX + '" y2="' + siblingBusY + '" stroke="#94a3b8" stroke-width="1.8" opacity="0.72"></line>'
             );
         }
 
-        // 3. פס אחים כחול: מחבר רק בין הילדים המשותפים של אותה קבוצת הורים (כשיש לפחות 2 אחים)
+        // 3. פס אחים כחול מודגש: מחבר רק בין הילדים המשותפים של אותה קבוצת הורים
         if (childPositions.length >= 2 && siblingMaxX > siblingMinX) {
             const siblingNodesAttr = childPositions.map(function (item) { return item.cid; }).join(',');
             elements.push(
