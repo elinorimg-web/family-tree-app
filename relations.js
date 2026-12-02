@@ -17,6 +17,146 @@ function getPersonDisplayName(person) {
     return parts.join(' ').trim();
 }
 
+function getTargetParentsForSibling(targetId) {
+    const rels = Array.isArray(currentRelationships) ? currentRelationships : [];
+    const seen = new Set();
+    const parents = [];
+
+    rels.forEach(function (r) {
+        if (!r) return;
+        if (String(r.child_id) === String(targetId)) {
+            const pid = normalizeEntityId(r.parent_id);
+            if (pid !== null && !seen.has(String(pid))) {
+                seen.add(String(pid));
+                parents.push(pid);
+            }
+        }
+    });
+
+    return parents;
+}
+
+function ensureSiblingParentSelectorUI() {
+    let box = document.getElementById('siblingParentSelectBox');
+    if (box) return box;
+
+    const formBox = document.getElementById('personFormBox');
+    if (!formBox) return null;
+
+    box = document.createElement('div');
+    box.id = 'siblingParentSelectBox';
+    box.style.display = 'none';
+    box.style.background = '#f0fdf4';
+    box.style.border = '1px solid #86efac';
+    box.style.padding = '12px';
+    box.style.borderRadius = '8px';
+    box.style.marginBottom = '15px';
+
+    box.innerHTML =
+        '<div id="siblingParentTitle" style="font-weight:700; color:#166534; margin-bottom:8px;">' +
+            '👨‍👩‍👧 בחירת הורים לשיוך האח/האחות:' +
+        '</div>' +
+        '<div id="siblingParentOptions" style="display:flex; flex-wrap:wrap; gap:14px;"></div>';
+
+    const existingBox = document.getElementById('existingPersonBox');
+    if (existingBox && existingBox.parentNode === formBox) {
+        existingBox.insertAdjacentElement('afterend', box);
+    } else {
+        const titleEl = document.getElementById('formTitle');
+        if (titleEl && titleEl.parentNode === formBox) {
+            titleEl.insertAdjacentElement('afterend', box);
+        } else {
+            formBox.prepend(box);
+        }
+    }
+
+    return box;
+}
+
+function hideSiblingParentSelectorUI() {
+    const box = document.getElementById('siblingParentSelectBox');
+    if (box) {
+        box.style.display = 'none';
+        const opts = document.getElementById('siblingParentOptions');
+        if (opts) opts.innerHTML = '';
+    }
+}
+
+function renderSiblingParentSelector(targetId, relType) {
+    const box = ensureSiblingParentSelectorUI();
+    const optsContainer = document.getElementById('siblingParentOptions');
+    const titleEl = document.getElementById('siblingParentTitle');
+    if (!box || !optsContainer) return;
+
+    const parents = getTargetParentsForSibling(targetId);
+    const targetPerson = (currentPeopleMap && (currentPeopleMap[targetId] || currentPeopleMap[String(targetId)])) || null;
+    const targetName = getPersonDisplayName(targetPerson) || 'האדם שנבחר';
+    const relLabel = relType === 'sister' ? 'האחות' : 'האח';
+
+    optsContainer.innerHTML = '';
+
+    if (parents.length === 0) {
+        if (titleEl) {
+            titleEl.textContent = '⚠️ ל-"' + targetName + '" אין עדיין הורים רשומים באילן — לא ניתן לשייך ' + relLabel + ' דרך הורים.';
+        }
+        box.style.display = 'block';
+        return;
+    }
+
+    if (titleEl) {
+        titleEl.textContent =
+            parents.length >= 2
+                ? ('👨‍👩‍👧 לאיזה מההורים של "' + targetName + '" לשייך את ' + relLabel + '? (אפשר לבחור הורה אחד או שניהם)')
+                : ('👨‍👧 שיוך ' + relLabel + ' של "' + targetName + '" להורה הרשום:');
+    }
+
+    parents.forEach(function (pid, idx) {
+        const parentObj = currentPeopleMap && (currentPeopleMap[pid] || currentPeopleMap[String(pid)]);
+        const parentName = getPersonDisplayName(parentObj) || ('הורה ' + (idx + 1));
+
+        const labelEl = document.createElement('label');
+        labelEl.style.display = 'inline-flex';
+        labelEl.style.alignItems = 'center';
+        labelEl.style.gap = '6px';
+        labelEl.style.cursor = 'pointer';
+        labelEl.style.background = '#ffffff';
+        labelEl.style.border = '1px solid #bbf7d0';
+        labelEl.style.padding = '6px 10px';
+        labelEl.style.borderRadius = '8px';
+        labelEl.style.fontWeight = '600';
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'sibling-parent-checkbox';
+        cb.value = String(pid);
+        cb.checked = true;
+
+        const span = document.createElement('span');
+        span.textContent = parentName;
+
+        labelEl.appendChild(cb);
+        labelEl.appendChild(span);
+        optsContainer.appendChild(labelEl);
+    });
+
+    box.style.display = 'block';
+}
+
+function getSelectedSiblingParentsFromUI(targetId) {
+    const box = document.getElementById('siblingParentSelectBox');
+    const checkboxes = box ? Array.from(box.querySelectorAll('.sibling-parent-checkbox')) : [];
+
+    if (checkboxes.length > 0) {
+        const checkedIds = checkboxes
+            .filter(function (cb) { return cb.checked; })
+            .map(function (cb) { return normalizeEntityId(cb.value); })
+            .filter(function (id) { return id !== null; });
+        return checkedIds;
+    }
+
+    return getTargetParentsForSibling(targetId);
+}
+
 function openContextMenu(e, personId) {
     if (e && typeof e.preventDefault === 'function') {
         e.preventDefault();
@@ -68,6 +208,12 @@ function startRelativeAdd(relType) {
     };
 
     console.log('[pendingRelation set]', pendingRelation);
+
+    if (relType === 'brother' || relType === 'sister') {
+        renderSiblingParentSelector(targetId, relType);
+    } else {
+        hideSiblingParentSelectorUI();
+    }
 
     const sel = document.getElementById('existingPersonSelect');
     if (sel) {
@@ -157,61 +303,6 @@ async function sendRelationRequest(url, method, payload) {
     return data;
 }
 
-function getTargetParentsForSibling(targetId) {
-    const rels = Array.isArray(currentRelationships) ? currentRelationships : [];
-    const seen = new Set();
-    const parents = [];
-
-    rels.forEach(function (r) {
-        if (!r) return;
-        if (String(r.child_id) === String(targetId)) {
-            const pid = normalizeEntityId(r.parent_id);
-            if (pid !== null && !seen.has(String(pid))) {
-                seen.add(String(pid));
-                parents.push(pid);
-            }
-        }
-    });
-
-    return parents;
-}
-
-function promptSiblingParentsSelection(targetId, parentIds) {
-    const targetPerson = (currentPeopleMap && (currentPeopleMap[targetId] || currentPeopleMap[String(targetId)])) || null;
-    const targetName = getPersonDisplayName(targetPerson) || 'האדם שנבחר';
-
-    if (!Array.isArray(parentIds) || parentIds.length === 0) {
-        return [];
-    }
-
-    if (parentIds.length === 1) {
-        return [parentIds[0]];
-    }
-
-    const p1 = currentPeopleMap && (currentPeopleMap[parentIds[0]] || currentPeopleMap[String(parentIds[0])]);
-    const p2 = currentPeopleMap && (currentPeopleMap[parentIds[1]] || currentPeopleMap[String(parentIds[1])]);
-    const n1 = getPersonDisplayName(p1) || ('הורה 1 (' + parentIds[0] + ')');
-    const n2 = getPersonDisplayName(p2) || ('הורה 2 (' + parentIds[1] + ')');
-
-    const msg =
-        'האח/האחות עבור "' + targetName + '" — לשייך לאיזה הורה?\n' +
-        '1: ' + n1 + ' (הורה ראשון בלבד)\n' +
-        '2: ' + n2 + ' (הורה שני בלבד)\n' +
-        '3: שניהם (משני ההורים)';
-
-    const choice = window.prompt(msg, '3');
-    if (choice === null) {
-        return null;
-    }
-
-    const clean = String(choice).trim();
-    if (clean === '1') return [parentIds[0]];
-    if (clean === '2') return [parentIds[1]];
-    if (clean === '3') return parentIds.slice();
-
-    return parentIds.slice();
-}
-
 async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
     const treeId = normalizeEntityId(currentTreeId);
     const targetId = normalizeEntityId(rawTargetId);
@@ -256,15 +347,15 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
                 manual_gen: targetGen + 1
             });
         } else if (relType === 'brother' || relType === 'sister') {
-            const parents = getTargetParentsForSibling(targetId);
-
-            if (parents.length === 0) {
+            const availableParents = getTargetParentsForSibling(targetId);
+            if (availableParents.length === 0) {
                 alert('לאדם זה עדיין לא הוגדרו הורים באילן, ולכן לא ניתן לקשר אח/אחות אוטומטית דרך הורים.');
                 return false;
             }
 
-            const selectedParents = promptSiblingParentsSelection(targetId, parents);
-            if (selectedParents === null) {
+            const selectedParents = getSelectedSiblingParentsFromUI(targetId);
+            if (!selectedParents || selectedParents.length === 0) {
+                alert('נא לבחור לפחות הורה אחד לשיוך האח/האחות.');
                 return false;
             }
 
