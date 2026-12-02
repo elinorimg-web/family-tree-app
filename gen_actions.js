@@ -11,6 +11,11 @@ function getGenPersonName(person) {
     return [person.first_name, person.last_name].filter(Boolean).join(' ').trim() || 'ללא שם';
 }
 
+function closeGenContextMenu() {
+    const menu = document.getElementById('contextMenu');
+    if (menu) menu.style.display = 'none';
+}
+
 async function patchPersonGeneration(personId, manualGen) {
     const pid = normalizeGenId(personId);
     if (!pid) return;
@@ -47,6 +52,7 @@ async function shiftAllDownExcept(topPersonId) {
 
 async function movePersonGeneration(delta) {
     const pid = normalizeGenId(contextTargetPersonId);
+    closeGenContextMenu();
     if (!pid || !currentPeopleMap || !currentPeopleMap[pid]) return;
 
     try {
@@ -97,6 +103,7 @@ async function setDirectGeneration(personId, val) {
 
 function openDisconnectModal() {
     const pid = normalizeGenId(contextTargetPersonId);
+    closeGenContextMenu();
     const person = currentPeopleMap && currentPeopleMap[pid];
     if (!person) return;
 
