@@ -500,6 +500,32 @@ app.post('/api/trees/:treeId/relationships', async (req, res) => {
     }
 });
 
+app.delete('/api/trees/:treeId/relationships', async (req, res) => {
+    try {
+        const treeId = parseId(req.params.treeId);
+        const parentId = parseId(req.body && req.body.parent_id);
+        const childId = parseId(req.body && req.body.child_id);
+
+        if (!treeId || !parentId || !childId) {
+            return res.status(400).json({ error: 'חסרים מזהי אילן, הורה או ילד' });
+        }
+
+        const result = await pool.query(
+            'DELETE FROM relationships WHERE tree_id = $1 AND parent_id = $2 AND child_id = $3 RETURNING relationship_id',
+            [treeId, parentId, childId]
+        );
+
+        if (result.rowCount === 0) {
+            return res.status(404).json({ error: 'הקשר לא נמצא' });
+        }
+
+        res.json({ ok: true, deleted_relationship_id: result.rows[0].relationship_id });
+    } catch (err) {
+        console.error('[DELETE /api/trees/:treeId/relationships]', err);
+        res.status(500).json({ error: 'שגיאה במחיקת הקשר' });
+    }
+});
+
 app.delete('/api/relationships/:relationshipId', async (req, res) => {
     try {
         const relId = parseId(req.params.relationshipId);
