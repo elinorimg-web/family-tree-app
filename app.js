@@ -345,6 +345,10 @@ function resetPersonForm() {
     window.editingPersonId = null;
     pendingRelation = null;
 
+    if (typeof hideSiblingParentSelectorUI === 'function') {
+        hideSiblingParentSelectorUI();
+    }
+
     const idsToClear = [
         'firstName', 'lastName', 'maidenName', 'occupation',
         'birthApprox', 'birthPlace', 'deathApprox', 'burialPlace',
@@ -396,6 +400,10 @@ function startEditPerson(personId) {
 
     window.editingPersonId = String(personId);
     pendingRelation = null;
+
+    if (typeof hideSiblingParentSelectorUI === 'function') {
+        hideSiblingParentSelectorUI();
+    }
 
     const setVal = function (id, val) {
         const el = document.getElementById(id);
