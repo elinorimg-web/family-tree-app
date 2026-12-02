@@ -32,9 +32,11 @@ function resolveDatabaseConfig() {
 }
 
 let dbConfig = null;
+let dbConfigError = null;
 try {
     dbConfig = resolveDatabaseConfig();
 } catch (urlErr) {
+    dbConfigError = urlErr.message;
     console.error('[DB URL ERROR] DATABASE_URL אינו תקין:', urlErr.message);
 }
 
@@ -136,22 +138,29 @@ async function ensureSchema() {
 app.get('/api/health', async (req, res) => {
     try {
         if (!dbConfig) {
-            return res.status(500).json({ ok: false, error: 'DATABASE_URL אינו מוגדר או אינו תקין' });
+            return res.status(500).json({
+                ok: false,
+                error: dbConfigError || 'DATABASE_URL אינו מוגדר או אינו תקין'
+            });
         }
         await pool.query('SELECT 1');
         res.json({ ok: true });
     } catch (err) {
         console.error('[GET /api/health]', err);
-        res.status(500).json({ ok: false, error: err.message || 'Database connection error' });
+        res.status(500).json({
+            ok: false,
+            error: err.message || 'Database connection error',
+            code: err.code || null
+        });
     }
 });
 
-// רשימת אילנות ויצירת אילן חדש
 app.get('/api/trees', async (req, res) => {
     try {
         if (!dbConfig) {
             return res.status(500).json({
-                error: 'שגיאה בטעינת רשימת האילנות: DATABASE_URL חסר או לא תקין בהגדרות השרת'
+                error: 'שגיאה בטעינת רשימת האילנות',
+                details: dbConfigError || 'DATABASE_URL חסר או לא תקין בהגדרות השרת'
             });
         }
 
@@ -192,7 +201,8 @@ app.get('/api/trees', async (req, res) => {
         console.error('[GET /api/trees]', err);
         res.status(500).json({
             error: 'שגיאה בטעינת רשימת האילנות',
-            details: err && err.message ? err.message : String(err)
+            details: err && err.message ? err.message : String(err),
+            code: err && err.code ? err.code : null
         });
     }
 });
@@ -265,7 +275,6 @@ app.delete('/api/trees/:treeId', async (req, res) => {
     }
 });
 
-// טעינת אילן מלא כולל אנשים, קשרים ואיחודים
 app.get('/api/trees/:treeId/full', async (req, res) => {
     try {
         const treeId = parseId(req.params.treeId);
@@ -296,7 +305,6 @@ app.get('/api/trees/:treeId/full', async (req, res) => {
     }
 });
 
-// הוספה, עדכון ומחיקה של אדם
 app.post('/api/trees/:treeId/individuals', async (req, res) => {
     try {
         const treeId = parseId(req.params.treeId);
@@ -442,4 +450,196 @@ app.delete('/api/individuals/:personId', async (req, res) => {
             return res.status(400).json({ error: 'מזהה רשומה לא תקין' });
         }
 
-        const result
+        const result = await pool.query(
+            'DELETE FROM individuals WHERE person_id = $1 RETURNING person_id',
+            [personId]
+        );
+        if (result.rowCount === 0) {
+            return res.status(404).json({ error: 'הרשומה לא נמצאה' });
+        }
+        res.json({ ok: true, deleted_person_id: personId });
+    } catch (err) {
+        console.error('[DELETE /api/individuals/:personId]', err);
+        res.status(500).json({ error: 'שגיאה במחיקת הרשומה' });
+    }
+});
+
+app.post('/api/trees/:treeId/relationships', async (req, res) => {
+    try {
+        const treeId = parseId(req.params.treeId);
+        const parentId = parseId(req.body && req.body.parent_id);
+        const childId = parseId(req.body && req.body.child_id);
+
+        if (!treeId || !parentId || !childId) {
+            return res.status(400).json({ error: 'חסרים מזהי אילן, הורה או ילד' });
+        }
+        if (String(parentId) === String(childId)) {
+            return res.status(400).json({ error: 'אדם לא יכול להיות הורה של עצמו' });
+        }
+
+        const result = await pool.query(
+            `INSERT INTO relationships (tree_id, parent_id, child_id)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (tree_id, parent_id, child_id) DO NOTHING
+             RETURNING *`,
+            [treeId, parentId, childId]
+        );
+
+        if (result.rowCount === 0) {
+            const existing = await pool.query(
+                'SELECT * FROM relationships WHERE tree_id = $1 AND parent_id = $2 AND child_id = $3',
+                [treeId, parentId, childId]
+            );
+            return res.status(200).json(existing.rows[0]);
+        }
+
+        res.status(201).json(result.rows[0]);
+    } catch (err) {
+        console.error('[POST /api/trees/:treeId/relationships]', err);
+        res.status(500).json({ error: 'שגיאה ביצירת קשר הורה-ילד' });
+    }
+});
+
+app.delete('/api/relationships/:relationshipId', async (req, res) => {
+    try {
+        const relId = parseId(req.params.relationshipId);
+        if (!relId) {
+            return res.status(400).json({ error: 'מזהה קשר לא תקין' });
+        }
+        const result = await pool.query(
+            'DELETE FROM relationships WHERE relationship_id = $1 RETURNING relationship_id',
+            [relId]
+        );
+        if (result.rowCount === 0) {
+            return res.status(404).json({ error: 'הקשר לא נמצא' });
+        }
+        res.json({ ok: true, deleted_relationship_id: relId });
+    } catch (err) {
+        console.error('[DELETE /api/relationships/:relationshipId]', err);
+        res.status(500).json({ error: 'שגיאה במחיקת הקשר' });
+    }
+});
+
+app.post('/api/trees/:treeId/unions', async (req, res) => {
+    try {
+        const treeId = parseId(req.params.treeId);
+        const p1 = parseId(req.body && req.body.partner_1_id);
+        const p2 = parseId(req.body && req.body.partner_2_id);
+        const unionStatus = (req.body && req.body.union_status === 'divorced') ? 'divorced' : 'married';
+
+        if (!treeId || !p1 || !p2) {
+            return res.status(400).json({ error: 'חסרים מזהי אילן או בני זוג' });
+        }
+        if (String(p1) === String(p2)) {
+            return res.status(400).json({ error: 'לא ניתן ליצור איחוד זוגיות של אדם עם עצמו' });
+        }
+
+        const existing = await pool.query(
+            `SELECT * FROM unions
+             WHERE tree_id = $1
+               AND ((partner_1_id = $2 AND partner_2_id = $3) OR (partner_1_id = $3 AND partner_2_id = $2))
+             LIMIT 1`,
+            [treeId, p1, p2]
+        );
+
+        if (existing.rowCount > 0) {
+            const updated = await pool.query(
+                'UPDATE unions SET union_status = $1 WHERE union_id = $2 RETURNING *',
+                [unionStatus, existing.rows[0].union_id]
+            );
+            return res.status(200).json(updated.rows[0]);
+        }
+
+        const result = await pool.query(
+            `INSERT INTO unions (tree_id, partner_1_id, partner_2_id, union_status)
+             VALUES ($1, $2, $3, $4)
+             RETURNING *`,
+            [treeId, p1, p2, unionStatus]
+        );
+
+        res.status(201).json(result.rows[0]);
+    } catch (err) {
+        console.error('[POST /api/trees/:treeId/unions]', err);
+        res.status(500).json({ error: 'שגיאה ביצירת איחוד זוגיות' });
+    }
+});
+
+app.delete('/api/unions/:unionId', async (req, res) => {
+    try {
+        const unionId = parseId(req.params.unionId);
+        if (!unionId) {
+            return res.status(400).json({ error: 'מזהה איחוד לא תקין' });
+        }
+        const result = await pool.query(
+            'DELETE FROM unions WHERE union_id = $1 RETURNING union_id',
+            [unionId]
+        );
+        if (result.rowCount === 0) {
+            return res.status(404).json({ error: 'האיחוד לא נמצא' });
+        }
+        res.json({ ok: true, deleted_union_id: unionId });
+    } catch (err) {
+        console.error('[DELETE /api/unions/:unionId]', err);
+        res.status(500).json({ error: 'שגיאה במחיקת האיחוד' });
+    }
+});
+
+async function handlePeopleSearch(req, res) {
+    try {
+        const q = (req.query && req.query.q ? String(req.query.q) : '').trim();
+        const parsedLimit = Number(req.query && req.query.limit);
+        const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 25;
+
+        if (!q) {
+            return res.json({ results: [] });
+        }
+
+        const pattern = '%' + q.replace(/["'״׳]/g, '') + '%';
+        const result = await pool.query(
+            `SELECT
+                i.person_id,
+                i.tree_id,
+                t.title AS tree_title,
+                i.first_name,
+                i.last_name,
+                i.maiden_name,
+                i.birth_date_approx,
+                i.birth_place
+             FROM individuals i
+             LEFT JOIN trees t ON t.tree_id = i.tree_id
+             WHERE
+                COALESCE(i.first_name, '') ILIKE $1
+                OR COALESCE(i.last_name, '') ILIKE $1
+                OR COALESCE(i.maiden_name, '') ILIKE $1
+                OR (COALESCE(i.first_name, '') || ' ' || COALESCE(i.last_name, '') || ' ' || COALESCE(i.maiden_name, '')) ILIKE $1
+             ORDER BY i.person_id DESC
+             LIMIT $2`,
+            [pattern, limit]
+        );
+
+        res.json({ results: result.rows });
+    } catch (err) {
+        console.error('[GET /api/people/search]', err);
+        res.status(500).json({ error: 'שגיאה בחיפוש רשומות' });
+    }
+}
+
+app.get('/api/people/search', handlePeopleSearch);
+app.get('/api/search', handlePeopleSearch);
+
+app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, 'index.html'));
+});
+
+ensureSchema()
+    .then(() => {
+        app.listen(PORT, () => {
+            console.log(`Server running on port ${PORT}`);
+        });
+    })
+    .catch((err) => {
+        console.error('[Schema init error]', err);
+        app.listen(PORT, () => {
+            console.log(`Server running on port ${PORT} (schema init warning)`);
+        });
+    });
