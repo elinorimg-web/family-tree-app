@@ -1,29 +1,61 @@
 function normalizeGenId(id) {
     if (id === null || id === undefined || id === '') return null;
-    return String(id).trim();
+    const str = String(id).trim();
+    return str || null;
 }
 
 function findPersonByGenId(id) {
     const key = normalizeGenId(id);
-    if (!key || !currentPeopleMap) return null;
-    return currentPeopleMap[key] || currentPeopleMap[id] || null;
+    if (!key || !currentPeopleMap || typeof currentPeopleMap !== 'object') return null;
+    if (currentPeopleMap[key]) return currentPeopleMap[key];
+    if (id !== undefined && id !== null && currentPeopleMap[id]) return currentPeopleMap[id];
+
+    const values = Object.values(currentPeopleMap);
+    for (let i = 0; i < values.length; i++) {
+        const p = values[i];
+        if (!p) continue;
+        const pid = normalizeGenId(p.person_id ?? p.id);
+        if (pid === key) return p;
+    }
+    return null;
 }
 
 function getGenDisplayName(person) {
-    if (!person) return '';
+    if (!person) return 'ללא שם';
     if (typeof formatFullName === 'function') {
         const formatted = formatFullName(person);
         if (formatted) return formatted;
     }
-    return [person.first_name, person.last_name].filter(Boolean).join(' ').trim();
+    const full = [person.first_name, person.last_name]
+        .filter(function (part) { return part !== undefined && part !== null && String(part).trim() !== ''; })
+        .join(' ')
+        .trim();
+    return full || 'ללא שם';
+}
+
+function getComputedGenForPerson(personId, rawId) {
+    const key = normalizeGenId(personId);
+    if (key && lastComputedGen && lastComputedGen[key] !== undefined && lastComputedGen[key] !== null) {
+        const n = Number(lastComputedGen[key]);
+        if (Number.isFinite(n)) return n;
+    }
+    if (rawId !== undefined && rawId !== null && lastComputedGen && lastComputedGen[rawId] !== undefined && lastComputedGen[rawId] !== null) {
+        const n = Number(lastComputedGen[rawId]);
+        if (Number.isFinite(n)) return n;
+    }
+    return 0;
 }
 
 async function patchPersonGeneration(personId, manualGen) {
-    const res = await fetch('/api/individuals/' + encodeURIComponent(personId) + '/gen', {
+    const pid = normalizeGenId(personId);
+    if (!pid) return;
+
+    const res = await fetch('/api/individuals/' + encodeURIComponent(pid) + '/gen', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ manual_gen: manualGen })
     });
+
     if (!res.ok) {
         const errData = await res.json().catch(function () { return {}; });
         throw new Error(errData.error || ('שגיאה בעדכון דור (' + res.status + ')'));
@@ -35,23 +67,19 @@ async function shiftAllDownExcept(topPersonId) {
     const allPeople = Object.values(currentPeopleMap || {});
     const tasks = [];
 
-    for (const other of allPeople) {
-        if (!other || other.person_id === undefined || other.person_id === null) continue;
-        const otherKey = normalizeGenId(other.person_id);
-        if (otherKey === topKey) continue;
+    for (let i = 0; i < allPeople.length; i++) {
+        const other = allPeople[i];
+        if (!other) continue;
+        const rawOtherId = other.person_id ?? other.id;
+        const otherKey = normalizeGenId(rawOtherId);
+        if (!otherKey || otherKey === topKey) continue;
 
-        const otherG =
-            lastComputedGen && lastComputedGen[otherKey] !== undefined
-                ? lastComputedGen[otherKey]
-                : (lastComputedGen && lastComputedGen[other.person_id] !== undefined
-                    ? lastComputedGen[other.person_id]
-                    : 0);
-
-        tasks.push(patchPersonGeneration(other.person_id, otherG + 1));
+        const otherG = getComputedGenForPerson(otherKey, rawOtherId);
+        tasks.push(patchPersonGeneration(otherKey, otherG + 1));
     }
 
-    if (topPersonId !== null && topPersonId !== undefined && topPersonId !== '') {
-        tasks.push(patchPersonGeneration(topPersonId, 0));
+    if (topKey) {
+        tasks.push(patchPersonGeneration(topKey, 0));
     }
 
     await Promise.all(tasks);
@@ -59,31 +87,29 @@ async function shiftAllDownExcept(topPersonId) {
 
 async function movePersonGeneration(delta) {
     const pid = contextTargetPersonId;
-    if (!findPersonByGenId(pid)) return;
-
-    const pidKey = normalizeGenId(pid);
+    const person = findPersonByGenId(pid);
+    const pidKey = normalizeGenId(person ? (person.person_id ?? person.id) : pid);
+    if (!person || !pidKey) return;
 
     try {
         if (delta === 0) {
-            await patchPersonGeneration(pid, null);
+            await patchPersonGeneration(pidKey, null);
             await loadTreeData();
             return;
         }
 
-        const currentGen =
-            lastComputedGen && lastComputedGen[pidKey] !== undefined
-                ? lastComputedGen[pidKey]
-                : (lastComputedGen && lastComputedGen[pid] !== undefined
-                    ? lastComputedGen[pid]
-                    : 0);
+        const currentGen = getComputedGenForPerson(pidKey, pid);
+        const step = Number(delta);
+        const validStep = Number.isFinite(step) ? step : 0;
 
-        if (delta < 0 && currentGen === 0) {
-            await shiftAllDownExcept(pid);
+        if (validStep < 0 && currentGen === 0) {
+            await shiftAllDownExcept(pidKey);
             await loadTreeData();
             return;
         }
 
-        await patchPersonGeneration(pid, Math.max(0, currentGen + delta));
+        const nextGen = Math.max(0, currentGen + validStep);
+        await patchPersonGeneration(pidKey, nextGen);
         await loadTreeData();
     } catch (err) {
         console.error('[movePersonGeneration]', err);
@@ -92,9 +118,22 @@ async function movePersonGeneration(delta) {
 }
 
 async function setDirectGeneration(pid, val) {
+    const person = findPersonByGenId(pid);
+    const pidKey = normalizeGenId(person ? (person.person_id ?? person.id) : pid);
+    if (!pidKey) return;
+
     try {
-        const nextGen = (val === '' || val === null || val === undefined) ? null : Number(val);
-        await patchPersonGeneration(pid, nextGen);
+        let nextGen = null;
+        if (val !== '' && val !== null && val !== undefined) {
+            const parsed = Number(val);
+            if (!Number.isFinite(parsed)) {
+                alert('נא להזין מספר דור תקין');
+                return;
+            }
+            nextGen = Math.max(0, Math.floor(parsed));
+        }
+
+        await patchPersonGeneration(pidKey, nextGen);
         const bioModal = document.getElementById('bioModal');
         if (bioModal) bioModal.style.display = 'none';
         await loadTreeData();
@@ -109,7 +148,7 @@ function openDisconnectModal() {
     const person = findPersonByGenId(pid);
     if (!person) return;
 
-    const pidKey = normalizeGenId(pid);
+    const pidKey = normalizeGenId(person.person_id ?? person.id);
     const titleEl = document.getElementById('discTitle');
     if (titleEl) {
         titleEl.textContent = '✂️ ניתוק קשרים עבור: ' + getGenDisplayName(person);
@@ -127,35 +166,48 @@ function openDisconnectModal() {
 
         const otherId = p1Key === pidKey ? u.partner_2_id : u.partner_1_id;
         const other = findPersonByGenId(otherId);
-        if (other) {
+        const unionId = normalizeGenId(u.union_id ?? u.id);
+        if (other && unionId) {
             const statusIcon = u.union_status === 'divorced' ? '💔' : '💍';
             list.innerHTML +=
-                '<div class="rel-row"><span>' + statusIcon + ' זוגיות עם: <strong>' + getGenDisplayName(other) + '</strong></span>' +
-                '<button type="button" onclick="removeUnion(' + JSON.stringify(u.union_id) + ')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button></div>';
+                '<div class="rel-row">' +
+                '<span>' + statusIcon + ' זוגיות עם: <strong>' + getGenDisplayName(other) + '</strong></span>' +
+                '<button type="button" onclick="removeUnion(' + JSON.stringify(unionId) + ')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button>' +
+                '</div>';
         }
     });
 
     (currentRelationships || []).forEach(function (r) {
         if (!r) return;
-        if (normalizeGenId(r.child_id) !== pidKey) return;
+        const parentKey = normalizeGenId(r.parent_id);
+        const childKey = normalizeGenId(r.child_id);
+        if (childKey !== pidKey || !parentKey) return;
 
-        const parent = findPersonByGenId(r.parent_id);
+        const parent = findPersonByGenId(parentKey);
         if (parent) {
+            const relId = normalizeGenId(r.relationship_id ?? r.id) || null;
             list.innerHTML +=
-                '<div class="rel-row"><span>⬆️ הורה: <strong>' + getGenDisplayName(parent) + '</strong></span>' +
-                '<button type="button" onclick="removeRel(' + JSON.stringify(r.parent_id) + ', ' + JSON.stringify(pid) + ', ' + JSON.stringify(r.relationship_id || null) + ')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button></div>';
+                '<div class="rel-row">' +
+                '<span>⬆️ הורה: <strong>' + getGenDisplayName(parent) + '</strong></span>' +
+                '<button type="button" onclick="removeRel(' + JSON.stringify(parentKey) + ', ' + JSON.stringify(pidKey) + ', ' + JSON.stringify(relId) + ')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button>' +
+                '</div>';
         }
     });
 
     (currentRelationships || []).forEach(function (r) {
         if (!r) return;
-        if (normalizeGenId(r.parent_id) !== pidKey) return;
+        const parentKey = normalizeGenId(r.parent_id);
+        const childKey = normalizeGenId(r.child_id);
+        if (parentKey !== pidKey || !childKey) return;
 
-        const child = findPersonByGenId(r.child_id);
+        const child = findPersonByGenId(childKey);
         if (child) {
+            const relId = normalizeGenId(r.relationship_id ?? r.id) || null;
             list.innerHTML +=
-                '<div class="rel-row"><span>⬇️ ילד/ה: <strong>' + getGenDisplayName(child) + '</strong></span>' +
-                '<button type="button" onclick="removeRel(' + JSON.stringify(pid) + ', ' + JSON.stringify(r.child_id) + ', ' + JSON.stringify(r.relationship_id || null) + ')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button></div>';
+                '<div class="rel-row">' +
+                '<span>⬇️ ילד/ה: <strong>' + getGenDisplayName(child) + '</strong></span>' +
+                '<button type="button" onclick="removeRel(' + JSON.stringify(pidKey) + ', ' + JSON.stringify(childKey) + ', ' + JSON.stringify(relId) + ')" style="background:#dc2626; padding:4px 10px; font-size:12px;">נתק</button>' +
+                '</div>';
         }
     });
 
@@ -168,8 +220,11 @@ function openDisconnectModal() {
 }
 
 async function removeUnion(unionId) {
+    const uid = normalizeGenId(unionId);
+    if (!uid) return;
+
     try {
-        const res = await fetch('/api/unions/' + encodeURIComponent(unionId), { method: 'DELETE' });
+        const res = await fetch('/api/unions/' + encodeURIComponent(uid), { method: 'DELETE' });
         if (!res.ok) {
             const errData = await res.json().catch(function () { return {}; });
             throw new Error(errData.error || ('שגיאה בניתוק זוגיות (' + res.status + ')'));
@@ -184,17 +239,29 @@ async function removeUnion(unionId) {
 }
 
 async function removeRel(parentId, childId, relationshipId) {
-    try {
-        let res = await fetch('/api/trees/' + encodeURIComponent(currentTreeId) + '/relationships', {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ parent_id: parentId, child_id: childId })
-        });
+    const treeId = normalizeGenId(currentTreeId);
+    const pKey = normalizeGenId(parentId);
+    const cKey = normalizeGenId(childId);
+    const relKey = normalizeGenId(relationshipId);
 
-        if (res.status === 404 && relationshipId) {
-            res = await fetch('/api/relationships/' + encodeURIComponent(relationshipId), {
+    try {
+        let res = null;
+        if (treeId && pKey && cKey) {
+            res = await fetch('/api/trees/' + encodeURIComponent(treeId) + '/relationships', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ parent_id: pKey, child_id: cKey })
+            });
+        }
+
+        if ((!res || res.status === 404) && relKey) {
+            res = await fetch('/api/relationships/' + encodeURIComponent(relKey), {
                 method: 'DELETE'
             });
+        }
+
+        if (!res) {
+            throw new Error('חסרים מזהי קשר למחיקה');
         }
 
         if (!res.ok) {
