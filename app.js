@@ -670,4 +670,45 @@ function bindAppEvents() {
     const deceasedCheckbox = document.getElementById('isDeceased');
     if (deceasedCheckbox && deceasedCheckbox.dataset.bound !== 'true') {
         deceasedCheckbox.dataset.bound = 'true';
-        deceasedCheckbox.
+        deceasedCheckbox.addEventListener('change', function () {
+            const deathContainer = document.getElementById('deathFieldContainer');
+            if (deathContainer) {
+                deathContainer.style.display = this.checked ? 'block' : 'none';
+            }
+        });
+    }
+
+    const addPersonBtn = document.getElementById('btnAddPerson');
+    if (addPersonBtn && addPersonBtn.dataset.bound !== 'true') {
+        addPersonBtn.dataset.bound = 'true';
+        addPersonBtn.addEventListener('click', handleSavePerson);
+    }
+
+    const linkExistingBtn = document.getElementById('btnLinkExisting');
+    if (linkExistingBtn && linkExistingBtn.dataset.bound !== 'true') {
+        linkExistingBtn.dataset.bound = 'true';
+        linkExistingBtn.addEventListener('click', async function (e) {
+            e.preventDefault();
+            if (typeof linkExistingPerson === 'function') {
+                await linkExistingPerson();
+            }
+        });
+    }
+
+    const cancelEditBtn = document.getElementById('btnCancelEdit');
+    if (cancelEditBtn && cancelEditBtn.dataset.bound !== 'true') {
+        cancelEditBtn.dataset.bound = 'true';
+        cancelEditBtn.addEventListener('click', cancelEdit);
+    }
+
+    if (typeof initRecordSearchUI === 'function') {
+        initRecordSearchUI();
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    bindAppEvents();
+    loadTreesList();
+});
+
+bindAppEvents();
