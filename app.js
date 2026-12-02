@@ -9,6 +9,11 @@ window.activeSearchHighlightPersonId = null;
 window.editingPersonId = null;
 let isSavingPerson = false;
 
+function normalizeId(val) {
+    if (val === undefined || val === null) return '';
+    return String(val).trim();
+}
+
 function pickFirstDefined(obj, keys) {
     if (!obj || typeof obj !== 'object') return '';
     for (let i = 0; i < keys.length; i++) {
@@ -86,12 +91,11 @@ function searchLoadedPeople(query, limit) {
         if (!person) continue;
         if (matchPersonByNameQuery(person, q)) {
             const fields = getPersonSearchFields(person);
-            const resolvedTreeId = (person.tree_id !== undefined && person.tree_id !== null)
-                ? person.tree_id
-                : currentTreeId;
+            const resolvedTreeId = normalizeId(person.tree_id) || normalizeId(currentTreeId);
+            const resolvedPersonId = normalizeId(person.person_id ?? person.id);
 
             matches.push({
-                person_id: person.person_id,
+                person_id: resolvedPersonId,
                 tree_id: resolvedTreeId,
                 first_name: fields.firstName,
                 last_name: fields.lastName,
@@ -146,13 +150,8 @@ async function searchAllTreesRemote(query, limit, signal) {
 
     return list.map(function (item) {
         const fields = getPersonSearchFields(item);
-        const personId = (item.person_id !== undefined && item.person_id !== null) ? item.person_id : item.id;
-        let treeId = null;
-        if (item.tree_id !== undefined && item.tree_id !== null) {
-            treeId = item.tree_id;
-        } else if (item.treeId !== undefined && item.treeId !== null) {
-            treeId = item.treeId;
-        }
+        const personId = normalizeId(item.person_id ?? item.id);
+        const treeId = normalizeId(item.tree_id ?? item.treeId) || null;
 
         return {
             person_id: personId,
@@ -174,12 +173,13 @@ function mergeSearchResults(localList, remoteList, limit) {
 
     for (let i = 0; i < allItems.length; i++) {
         const item = allItems[i];
-        if (!item || item.person_id === undefined || item.person_id === null) continue;
-        const treePart = (item.tree_id !== undefined && item.tree_id !== null) ? String(item.tree_id) : '';
-        const key = treePart + '::' + String(item.person_id);
+        const pid = normalizeId(item && (item.person_id ?? item.id));
+        if (!item || !pid) continue;
+        const treePart = normalizeId(item.tree_id);
+        const key = treePart + '::' + pid;
         if (seen.has(key)) continue;
         seen.add(key);
-        combined.push(item);
+        combined.push(Object.assign({}, item, { person_id: pid, tree_id: treePart || null }));
         if (combined.length >= maxResults) break;
     }
 
@@ -187,17 +187,13 @@ function mergeSearchResults(localList, remoteList, limit) {
 }
 
 async function selectSearchResult(item) {
-    if (!item || item.person_id === undefined || item.person_id === null) return;
+    if (!item) return;
+    const targetPersonId = normalizeId(item.person_id ?? item.id);
+    if (!targetPersonId) return;
 
-    const targetPersonId = String(item.person_id);
-    let targetTreeId = null;
-    if (item.tree_id !== undefined && item.tree_id !== null && String(item.tree_id) !== '') {
-        targetTreeId = String(item.tree_id);
-    } else if (currentTreeId !== undefined && currentTreeId !== null && String(currentTreeId) !== '') {
-        targetTreeId = String(currentTreeId);
-    }
+    const targetTreeId = normalizeId(item.tree_id) || normalizeId(currentTreeId);
 
-    if (targetTreeId && String(currentTreeId) !== targetTreeId) {
+    if (targetTreeId && normalizeId(currentTreeId) !== targetTreeId) {
         currentTreeId = targetTreeId;
         const selectEl = document.getElementById('treeSelect');
         if (selectEl) {
@@ -208,8 +204,12 @@ async function selectSearchResult(item) {
         await loadTreeData();
     }
 
+    window.activeSearchHighlightPersonId = targetPersonId;
+
     if (typeof focusOnPersonCard === 'function') {
         focusOnPersonCard(targetPersonId);
+    } else if (typeof highlightSearchedCardInDom === 'function') {
+        highlightSearchedCardInDom(targetPersonId);
     }
 }
 
@@ -227,19 +227,22 @@ async function loadTreesList(selectedId) {
 
         selectEl.innerHTML = '<option value="">-- בחרי אילן קיים --</option>';
         trees.forEach(function (tree) {
+            const tid = normalizeId(tree.tree_id ?? tree.id);
             const opt = document.createElement('option');
-            opt.value = tree.tree_id;
-            opt.textContent = tree.title || ('אילן #' + tree.tree_id);
+            opt.value = tid;
+            opt.textContent = tree.title || ('אילן #' + tid);
             selectEl.appendChild(opt);
         });
 
-        if (selectedId && trees.some(function (t) { return String(t.tree_id) === String(selectedId); })) {
-            selectEl.value = String(selectedId);
-            currentTreeId = String(selectedId);
+        const preferredId = normalizeId(selectedId) || normalizeId(currentTreeId);
+        if (preferredId && trees.some(function (t) { return normalizeId(t.tree_id ?? t.id) === preferredId; })) {
+            selectEl.value = preferredId;
+            currentTreeId = preferredId;
             await loadTreeData();
         } else if (trees.length > 0 && !currentTreeId) {
-            selectEl.value = String(trees[0].tree_id);
-            currentTreeId = String(trees[0].tree_id);
+            const firstId = normalizeId(trees[0].tree_id ?? trees[0].id);
+            selectEl.value = firstId;
+            currentTreeId = firstId;
             await loadTreeData();
         }
     } catch (err) {
@@ -273,7 +276,7 @@ async function createNewTree() {
         }
 
         if (titleEl) titleEl.value = '';
-        await loadTreesList(data.tree_id);
+        await loadTreesList(normalizeId(data.tree_id ?? data.id));
     } catch (err) {
         console.error('שגיאה ביצירת אילן:', err);
         alert('לא ניתן ליצור אילן חדש: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
@@ -298,6 +301,9 @@ async function deleteCurrentTree() {
         currentPeopleMap = {};
         currentRelationships = [];
         currentUnions = [];
+        lastComputedGen = {};
+        window.activeSearchHighlightPersonId = null;
+
         const workspaceEl = document.getElementById('workspace');
         if (workspaceEl) workspaceEl.style.display = 'none';
         const delBtn = document.getElementById('btnDeleteTree');
@@ -398,10 +404,11 @@ function cancelEdit() {
 }
 
 function startEditPerson(personId) {
-    const p = currentPeopleMap[String(personId)];
+    const pid = normalizeId(personId);
+    const p = currentPeopleMap[pid];
     if (!p) return;
 
-    window.editingPersonId = String(personId);
+    window.editingPersonId = pid;
     pendingRelation = null;
 
     if (typeof hideSiblingParentSelectorUI === 'function') {
@@ -454,7 +461,7 @@ async function attachPendingRelation(newPersonId, relInfo) {
     if (!relInfo || !relInfo.type || !relInfo.targetId || !currentTreeId) return false;
 
     if (typeof applyRelationBetween === 'function') {
-        return await applyRelationBetween(relInfo.type, relInfo.targetId, newPersonId);
+        return await applyRelationBetween(relInfo.type, normalizeId(relInfo.targetId), normalizeId(newPersonId));
     }
 
     return false;
@@ -484,7 +491,7 @@ async function handleSavePerson() {
         const activeRelation = pendingRelation ? Object.assign({}, pendingRelation) : null;
 
         if (window.editingPersonId) {
-            const editId = window.editingPersonId;
+            const editId = normalizeId(window.editingPersonId);
             const res = await fetch('/api/individuals/' + encodeURIComponent(editId), {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
@@ -510,14 +517,15 @@ async function handleSavePerson() {
                 throw new Error(created.error || ('שגיאה בשמירת רשומה חדשה (' + res.status + ')'));
             }
 
-            if (activeRelation && created && created.person_id) {
-                await attachPendingRelation(created.person_id, activeRelation);
+            const createdId = normalizeId(created && (created.person_id ?? created.id));
+            if (activeRelation && createdId) {
+                await attachPendingRelation(createdId, activeRelation);
             }
 
             resetPersonForm();
             await loadTreeData();
-            if (created && created.person_id && typeof focusOnPersonCard === 'function') {
-                focusOnPersonCard(created.person_id);
+            if (createdId && typeof focusOnPersonCard === 'function') {
+                focusOnPersonCard(createdId);
             }
         }
     } catch (err) {
@@ -561,18 +569,35 @@ async function loadTreeData() {
     const peopleList = Array.isArray(data.people) ? data.people : [];
     const nextPeopleMap = {};
     peopleList.forEach(function (p) {
-        if (p && p.person_id !== undefined && p.person_id !== null) {
-            nextPeopleMap[String(p.person_id)] = p;
+        const pid = normalizeId(p && (p.person_id ?? p.id));
+        if (p && pid) {
+            const normalizedPerson = Object.assign({}, p, {
+                person_id: pid,
+                tree_id: normalizeId(p.tree_id) || normalizeId(currentTreeId)
+            });
+            nextPeopleMap[pid] = normalizedPerson;
         }
     });
 
     currentPeopleMap = nextPeopleMap;
-    currentRelationships = Array.isArray(data.relationships) ? data.relationships : [];
-    currentUnions = Array.isArray(data.unions) ? data.unions : [];
+    currentRelationships = (Array.isArray(data.relationships) ? data.relationships : []).map(function (r) {
+        return Object.assign({}, r, {
+            parent_id: normalizeId(r.parent_id),
+            child_id: normalizeId(r.child_id),
+            tree_id: normalizeId(r.tree_id) || normalizeId(currentTreeId)
+        });
+    });
+    currentUnions = (Array.isArray(data.unions) ? data.unions : []).map(function (u) {
+        return Object.assign({}, u, {
+            partner_1_id: normalizeId(u.partner_1_id),
+            partner_2_id: normalizeId(u.partner_2_id),
+            tree_id: normalizeId(u.tree_id) || normalizeId(currentTreeId)
+        });
+    });
 
     console.log('[loadTreeData] loaded:', {
         treeId: currentTreeId,
-        peopleCount: peopleList.length,
+        peopleCount: Object.keys(currentPeopleMap).length,
         relationshipsCount: currentRelationships.length,
         unionsCount: currentUnions.length,
         unions: currentUnions
@@ -616,7 +641,8 @@ function bindAppEvents() {
     if (treeSelectEl && treeSelectEl.dataset.bound !== 'true') {
         treeSelectEl.dataset.bound = 'true';
         treeSelectEl.addEventListener('change', async function () {
-            currentTreeId = this.value || null;
+            currentTreeId = normalizeId(this.value) || null;
+            window.activeSearchHighlightPersonId = null;
             resetPersonForm();
             if (currentTreeId) {
                 await loadTreeData();
@@ -644,45 +670,4 @@ function bindAppEvents() {
     const deceasedCheckbox = document.getElementById('isDeceased');
     if (deceasedCheckbox && deceasedCheckbox.dataset.bound !== 'true') {
         deceasedCheckbox.dataset.bound = 'true';
-        deceasedCheckbox.addEventListener('change', function () {
-            const deathContainer = document.getElementById('deathFieldContainer');
-            if (deathContainer) {
-                deathContainer.style.display = this.checked ? 'block' : 'none';
-            }
-        });
-    }
-
-    const addPersonBtn = document.getElementById('btnAddPerson');
-    if (addPersonBtn && addPersonBtn.dataset.bound !== 'true') {
-        addPersonBtn.dataset.bound = 'true';
-        addPersonBtn.addEventListener('click', handleSavePerson);
-    }
-
-    const linkExistingBtn = document.getElementById('btnLinkExisting');
-    if (linkExistingBtn && linkExistingBtn.dataset.bound !== 'true') {
-        linkExistingBtn.dataset.bound = 'true';
-        linkExistingBtn.addEventListener('click', async function (e) {
-            e.preventDefault();
-            if (typeof linkExistingPerson === 'function') {
-                await linkExistingPerson();
-            }
-        });
-    }
-
-    const cancelEditBtn = document.getElementById('btnCancelEdit');
-    if (cancelEditBtn && cancelEditBtn.dataset.bound !== 'true') {
-        cancelEditBtn.dataset.bound = 'true';
-        cancelEditBtn.addEventListener('click', cancelEdit);
-    }
-
-    if (typeof initRecordSearchUI === 'function') {
-        initRecordSearchUI();
-    }
-}
-
-document.addEventListener('DOMContentLoaded', function () {
-    bindAppEvents();
-    loadTreesList();
-});
-
-bindAppEvents();
+        deceasedCheckbox.
