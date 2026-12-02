@@ -36,6 +36,13 @@ function getTargetParentsForSibling(targetId) {
     return parents;
 }
 
+function getTargetGenValue(targetId) {
+    const genMap = (typeof lastComputedGen === 'object' && lastComputedGen) ? lastComputedGen : {};
+    if (typeof genMap[targetId] === 'number') return genMap[targetId];
+    if (typeof genMap[String(targetId)] === 'number') return genMap[String(targetId)];
+    return 0;
+}
+
 function ensureSiblingParentSelectorUI() {
     let box = document.getElementById('siblingParentSelectBox');
     if (box) return box;
@@ -53,10 +60,8 @@ function ensureSiblingParentSelectorUI() {
     box.style.marginBottom = '15px';
 
     box.innerHTML =
-        '<div id="siblingParentTitle" style="font-weight:700; color:#166534; margin-bottom:8px;">' +
-            '👨‍👩‍👧 בחירת הורים לשיוך האח/האחות:' +
-        '</div>' +
-        '<div id="siblingParentOptions" style="display:flex; flex-wrap:wrap; gap:14px;"></div>';
+        '<div id="siblingParentTitle" style="font-weight:700; color:#166534; margin-bottom:8px;"></div>' +
+        '<div id="siblingParentOptions" style="display:flex; flex-direction:column; gap:10px;"></div>';
 
     const existingBox = document.getElementById('existingPersonBox');
     if (existingBox && existingBox.parentNode === formBox) {
@@ -95,66 +100,250 @@ function renderSiblingParentSelector(targetId, relType) {
 
     optsContainer.innerHTML = '';
 
-    if (parents.length === 0) {
+    if (parents.length > 0) {
         if (titleEl) {
-            titleEl.textContent = '⚠️ ל-"' + targetName + '" אין עדיין הורים רשומים באילן — לא ניתן לשייך ' + relLabel + ' דרך הורים.';
+            titleEl.textContent =
+                parents.length >= 2
+                    ? ('👨‍👩‍👧 לאיזה מההורים של "' + targetName + '" לשייך את ' + relLabel + '? (אפשר לבחור הורה אחד או שניהם)')
+                    : ('👨‍👧 שיוך ' + relLabel + ' של "' + targetName + '" להורה הרשום:');
         }
+
+        const checksRow = document.createElement('div');
+        checksRow.style.display = 'flex';
+        checksRow.style.flexWrap = 'wrap';
+        checksRow.style.gap = '10px';
+
+        parents.forEach(function (pid, idx) {
+            const parentObj = currentPeopleMap && (currentPeopleMap[pid] || currentPeopleMap[String(pid)]);
+            const parentName = getPersonDisplayName(parentObj) || ('הורה ' + (idx + 1));
+
+            const labelEl = document.createElement('label');
+            labelEl.style.display = 'inline-flex';
+            labelEl.style.alignItems = 'center';
+            labelEl.style.gap = '6px';
+            labelEl.style.cursor = 'pointer';
+            labelEl.style.background = '#ffffff';
+            labelEl.style.border = '1px solid #bbf7d0';
+            labelEl.style.padding = '6px 10px';
+            labelEl.style.borderRadius = '8px';
+            labelEl.style.fontWeight = '600';
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'sibling-parent-checkbox';
+            cb.value = String(pid);
+            cb.checked = true;
+
+            const span = document.createElement('span');
+            span.textContent = parentName;
+
+            labelEl.appendChild(cb);
+            labelEl.appendChild(span);
+            checksRow.appendChild(labelEl);
+        });
+
+        optsContainer.appendChild(checksRow);
         box.style.display = 'block';
         return;
     }
 
     if (titleEl) {
-        titleEl.textContent =
-            parents.length >= 2
-                ? ('👨‍👩‍👧 לאיזה מההורים של "' + targetName + '" לשייך את ' + relLabel + '? (אפשר לבחור הורה אחד או שניהם)')
-                : ('👨‍👧 שיוך ' + relLabel + ' של "' + targetName + '" להורה הרשום:');
+        titleEl.textContent = '🌱 ל-"' + targetName + '" אין עדיין הורים רשומים באילן — בחרי כיצד לחבר את ' + relLabel + ':';
     }
 
-    parents.forEach(function (pid, idx) {
-        const parentObj = currentPeopleMap && (currentPeopleMap[pid] || currentPeopleMap[String(pid)]);
-        const parentName = getPersonDisplayName(parentObj) || ('הורה ' + (idx + 1));
+    const modeCreateRow = document.createElement('label');
+    modeCreateRow.style.display = 'flex';
+    modeCreateRow.style.alignItems = 'center';
+    modeCreateRow.style.gap = '8px';
+    modeCreateRow.style.cursor = 'pointer';
+    modeCreateRow.style.background = '#ffffff';
+    modeCreateRow.style.border = '1px solid #bbf7d0';
+    modeCreateRow.style.padding = '8px 10px';
+    modeCreateRow.style.borderRadius = '8px';
+    modeCreateRow.style.fontWeight = '600';
 
-        const labelEl = document.createElement('label');
-        labelEl.style.display = 'inline-flex';
-        labelEl.style.alignItems = 'center';
-        labelEl.style.gap = '6px';
-        labelEl.style.cursor = 'pointer';
-        labelEl.style.background = '#ffffff';
-        labelEl.style.border = '1px solid #bbf7d0';
-        labelEl.style.padding = '6px 10px';
-        labelEl.style.borderRadius = '8px';
-        labelEl.style.fontWeight = '600';
+    const radioCreate = document.createElement('input');
+    radioCreate.type = 'radio';
+    radioCreate.name = 'noParentSiblingMode';
+    radioCreate.value = 'create_parent';
+    radioCreate.checked = true;
 
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.className = 'sibling-parent-checkbox';
-        cb.value = String(pid);
-        cb.checked = true;
+    const createText = document.createElement('span');
+    createText.textContent = 'צור הורה משותף חדש וחבר אותו גם ל-"' + targetName + '" וגם ל' + relLabel;
 
-        const span = document.createElement('span');
-        span.textContent = parentName;
+    modeCreateRow.appendChild(radioCreate);
+    modeCreateRow.appendChild(createText);
 
-        labelEl.appendChild(cb);
-        labelEl.appendChild(span);
-        optsContainer.appendChild(labelEl);
+    const parentFieldsWrap = document.createElement('div');
+    parentFieldsWrap.id = 'newSharedParentFields';
+    parentFieldsWrap.style.display = 'flex';
+    parentFieldsWrap.style.flexWrap = 'wrap';
+    parentFieldsWrap.style.gap = '8px';
+    parentFieldsWrap.style.paddingRight = '22px';
+
+    const parentFirstInput = document.createElement('input');
+    parentFirstInput.type = 'text';
+    parentFirstInput.id = 'sharedParentFirstName';
+    parentFirstInput.placeholder = 'שם פרטי של ההורה המשותף *';
+    parentFirstInput.style.marginBottom = '0';
+    parentFirstInput.style.flex = '1';
+    parentFirstInput.style.minWidth = '170px';
+
+    const parentLastInput = document.createElement('input');
+    parentLastInput.type = 'text';
+    parentLastInput.id = 'sharedParentLastName';
+    parentLastInput.placeholder = 'שם משפחה של ההורה';
+    parentLastInput.value = targetPerson && targetPerson.last_name ? targetPerson.last_name : '';
+    parentLastInput.style.marginBottom = '0';
+    parentLastInput.style.flex = '1';
+    parentLastInput.style.minWidth = '160px';
+
+    const parentGenderSelect = document.createElement('select');
+    parentGenderSelect.id = 'sharedParentGender';
+    parentGenderSelect.style.marginBottom = '0';
+    parentGenderSelect.innerHTML =
+        '<option value="male">אב (זכר)</option>' +
+        '<option value="female">אם (נקבה)</option>';
+
+    parentFieldsWrap.appendChild(parentFirstInput);
+    parentFieldsWrap.appendChild(parentLastInput);
+    parentFieldsWrap.appendChild(parentGenderSelect);
+
+    const modeExistingRow = document.createElement('label');
+    modeExistingRow.style.display = 'flex';
+    modeExistingRow.style.alignItems = 'center';
+    modeExistingRow.style.gap = '8px';
+    modeExistingRow.style.cursor = 'pointer';
+    modeExistingRow.style.background = '#ffffff';
+    modeExistingRow.style.border = '1px solid #bbf7d0';
+    modeExistingRow.style.padding = '8px 10px';
+    modeExistingRow.style.borderRadius = '8px';
+    modeExistingRow.style.fontWeight = '600';
+
+    const radioExisting = document.createElement('input');
+    radioExisting.type = 'radio';
+    radioExisting.name = 'noParentSiblingMode';
+    radioExisting.value = 'existing_parent';
+
+    const existingText = document.createElement('span');
+    existingText.textContent = 'שייך להורה קיים מהאילן (וחבר גם את "' + targetName + '" אליו)';
+
+    modeExistingRow.appendChild(radioExisting);
+    modeExistingRow.appendChild(existingText);
+
+    const existingParentSelect = document.createElement('select');
+    existingParentSelect.id = 'noParentExistingParentSelect';
+    existingParentSelect.style.display = 'none';
+    existingParentSelect.style.marginBottom = '0';
+    existingParentSelect.style.marginRight = '22px';
+    existingParentSelect.innerHTML = '<option value="">-- בחרי הורה קיים מהאילן --</option>';
+
+    Object.values(currentPeopleMap || {}).forEach(function (p) {
+        if (!p || p.person_id === undefined || p.person_id === null) return;
+        if (String(p.person_id) === String(targetId)) return;
+        const opt = document.createElement('option');
+        opt.value = String(p.person_id);
+        opt.textContent = getPersonDisplayName(p);
+        existingParentSelect.appendChild(opt);
     });
+
+    const toggleModePanels = function () {
+        const useExisting = radioExisting.checked;
+        parentFieldsWrap.style.display = useExisting ? 'none' : 'flex';
+        existingParentSelect.style.display = useExisting ? 'block' : 'none';
+    };
+
+    radioCreate.addEventListener('change', toggleModePanels);
+    radioExisting.addEventListener('change', toggleModePanels);
+
+    optsContainer.appendChild(modeCreateRow);
+    optsContainer.appendChild(parentFieldsWrap);
+    optsContainer.appendChild(modeExistingRow);
+    optsContainer.appendChild(existingParentSelect);
 
     box.style.display = 'block';
 }
 
-function getSelectedSiblingParentsFromUI(targetId) {
-    const box = document.getElementById('siblingParentSelectBox');
-    const checkboxes = box ? Array.from(box.querySelectorAll('.sibling-parent-checkbox')) : [];
+async function resolveSiblingParents(treeId, targetId, otherPersonId) {
+    const existingParents = getTargetParentsForSibling(targetId);
+    if (existingParents.length > 0) {
+        const box = document.getElementById('siblingParentSelectBox');
+        const checkboxes = box ? Array.from(box.querySelectorAll('.sibling-parent-checkbox')) : [];
+        const selected = checkboxes.length > 0
+            ? checkboxes
+                .filter(function (cb) { return cb.checked; })
+                .map(function (cb) { return normalizeEntityId(cb.value); })
+                .filter(function (id) { return id !== null; })
+            : existingParents;
 
-    if (checkboxes.length > 0) {
-        const checkedIds = checkboxes
-            .filter(function (cb) { return cb.checked; })
-            .map(function (cb) { return normalizeEntityId(cb.value); })
-            .filter(function (id) { return id !== null; });
-        return checkedIds;
+        if (!selected || selected.length === 0) {
+            alert('נא לבחור לפחות הורה אחד לשיוך האח/האחות.');
+            return null;
+        }
+        return selected;
     }
 
-    return getTargetParentsForSibling(targetId);
+    const selectedModeEl = document.querySelector('input[name="noParentSiblingMode"]:checked');
+    const mode = selectedModeEl ? selectedModeEl.value : 'create_parent';
+    const targetGen = getTargetGenValue(targetId);
+
+    if (mode === 'existing_parent') {
+        const sel = document.getElementById('noParentExistingParentSelect');
+        const chosenParentId = normalizeEntityId(sel ? sel.value : '');
+        if (!chosenParentId) {
+            alert('נא לבחור הורה קיים מהאילן.');
+            return null;
+        }
+        if (String(chosenParentId) === String(targetId) || String(chosenParentId) === String(otherPersonId)) {
+            alert('לא ניתן לבחור את היעד או את האח/האחות כהורה.');
+            return null;
+        }
+
+        await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
+            parent_id: chosenParentId,
+            child_id: targetId
+        });
+        await sendRelationRequest('/api/individuals/' + chosenParentId + '/gen', 'PATCH', {
+            manual_gen: targetGen - 1
+        });
+        return [chosenParentId];
+    }
+
+    const firstInput = document.getElementById('sharedParentFirstName');
+    const lastInput = document.getElementById('sharedParentLastName');
+    const genderSelect = document.getElementById('sharedParentGender');
+
+    const parentFirstName = (firstInput ? firstInput.value : '').trim();
+    const parentLastName = (lastInput ? lastInput.value : '').trim();
+    const parentGender = genderSelect ? genderSelect.value : 'male';
+
+    if (!parentFirstName) {
+        alert('נא להזין שם פרטי של ההורה המשותף כדי לקשר את האחים.');
+        if (firstInput) firstInput.focus();
+        return null;
+    }
+
+    const createdParent = await sendRelationRequest('/api/trees/' + treeId + '/individuals', 'POST', {
+        first_name: parentFirstName,
+        last_name: parentLastName || null,
+        gender: parentGender,
+        is_living: true
+    });
+
+    const newParentId = normalizeEntityId(createdParent && createdParent.person_id);
+    if (!newParentId) {
+        throw new Error('לא התקבל מזהה תקין עבור ההורה החדש');
+    }
+
+    await sendRelationRequest('/api/trees/' + treeId + '/relationships', 'POST', {
+        parent_id: newParentId,
+        child_id: targetId
+    });
+    await sendRelationRequest('/api/individuals/' + newParentId + '/gen', 'PATCH', {
+        manual_gen: targetGen - 1
+    });
+
+    return [newParentId];
 }
 
 function openContextMenu(e, personId) {
@@ -320,10 +509,7 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
         return false;
     }
 
-    const genMap = (typeof lastComputedGen === 'object' && lastComputedGen) ? lastComputedGen : {};
-    const targetGen = typeof genMap[targetId] === 'number'
-        ? genMap[targetId]
-        : (typeof genMap[String(targetId)] === 'number' ? genMap[String(targetId)] : 0);
+    const targetGen = getTargetGenValue(targetId);
 
     try {
         if (relType === 'father' || relType === 'mother') {
@@ -347,15 +533,8 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
                 manual_gen: targetGen + 1
             });
         } else if (relType === 'brother' || relType === 'sister') {
-            const availableParents = getTargetParentsForSibling(targetId);
-            if (availableParents.length === 0) {
-                alert('לאדם זה עדיין לא הוגדרו הורים באילן, ולכן לא ניתן לקשר אח/אחות אוטומטית דרך הורים.');
-                return false;
-            }
-
-            const selectedParents = getSelectedSiblingParentsFromUI(targetId);
+            const selectedParents = await resolveSiblingParents(treeId, targetId, otherPersonId);
             if (!selectedParents || selectedParents.length === 0) {
-                alert('נא לבחור לפחות הורה אחד לשיוך האח/האחות.');
                 return false;
             }
 
@@ -377,33 +556,4 @@ async function applyRelationBetween(relType, rawTargetId, rawOtherPersonId) {
                 union_status: status
             };
             console.log('[Creating Union]', unionPayload, 'targetGen:', targetGen);
-            await sendRelationRequest('/api/trees/' + treeId + '/unions', 'POST', unionPayload);
-            await sendRelationRequest('/api/individuals/' + otherPersonId + '/gen', 'PATCH', {
-                manual_gen: targetGen
-            });
-        }
-
-        return true;
-    } catch (err) {
-        console.error('שגיאה בחיבור הקשר:', err);
-        alert('האדם נשמר, אך החיבור נכשל: ' + err.message);
-        return false;
-    }
-}
-
-async function linkExistingPerson() {
-    const sel = document.getElementById('existingPersonSelect');
-    const existingId = normalizeEntityId(sel ? sel.value : '');
-    if (!existingId || !pendingRelation) {
-        alert('נא לבחור אדם מהרשימה');
-        return;
-    }
-
-    const relType = pendingRelation.type;
-    const targetId = pendingRelation.targetId;
-    const ok = await applyRelationBetween(relType, targetId, existingId);
-    if (ok) {
-        if (typeof cancelEdit === 'function') cancelEdit();
-        if (typeof loadTreeData === 'function') await loadTreeData();
-    }
-}
+            await sendRelationRequest('/api/trees/' + treeId + '/unions',
