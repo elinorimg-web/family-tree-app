@@ -1,10 +1,12 @@
 const express = require('express');
 const path = require('path');
+const cors = require('cors');
 const { Pool } = require('pg');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
 
@@ -14,30 +16,42 @@ function resolveDatabaseConfig() {
         return null;
     }
 
-    const cleaned = raw.trim().replace(/^["']+|["']+$/g, '');
+    let cleaned = raw.trim().replace(/^["']+|["']+$/g, '');
     if (!cleaned) {
         return null;
     }
 
-    const parsed = new URL(cleaned);
-    const useSsl =
-        parsed.searchParams.get('sslmode') === 'require' ||
-        parsed.hostname.includes('render.com') ||
-        process.env.PGSSLMODE === 'require';
+    try {
+        const parsed = new URL(cleaned);
+        const useSsl =
+            parsed.searchParams.get('sslmode') === 'require' ||
+            parsed.hostname.includes('render.com') ||
+            process.env.PGSSLMODE === 'require' ||
+            process.env.NODE_ENV === 'production';
 
-    return {
-        connectionString: cleaned,
-        ssl: useSsl ? { rejectUnauthorized: false } : false
-    };
+        return {
+            connectionString: cleaned,
+            ssl: useSsl ? { rejectUnauthorized: false } : false
+        };
+    } catch (_) {
+        // אם new URL נכשל (למשל תווים בסיסמה שלא עברו URI encoding או מחרוזת מיוחדת),
+        // ננסה להעביר ישירות ל-pg עם SSL מופעל כברירת מחדל בפרודקשן.
+        const useSsl =
+            cleaned.includes('sslmode=require') ||
+            cleaned.includes('render.com') ||
+            process.env.PGSSLMODE === 'require' ||
+            process.env.NODE_ENV === 'production';
+
+        return {
+            connectionString: cleaned,
+            ssl: useSsl ? { rejectUnauthorized: false } : false
+        };
+    }
 }
 
-let dbConfig = null;
-let dbConfigError = null;
-try {
-    dbConfig = resolveDatabaseConfig();
-} catch (urlErr) {
-    dbConfigError = urlErr.message;
-    console.error('[DB URL ERROR] DATABASE_URL אינו תקין:', urlErr.message);
+const dbConfig = resolveDatabaseConfig();
+if (!dbConfig) {
+    console.warn('[WARN] DATABASE_URL אינו מוגדר או ריק במשתני הסביבה.');
 }
 
 const pool = new Pool(
@@ -56,7 +70,7 @@ function parseId(raw) {
 
 async function ensureSchema() {
     if (!dbConfig) {
-        console.warn('[WARN] Skipping schema init: DATABASE_URL is missing or invalid.');
+        console.warn('[WARN] Skipping schema init: DATABASE_URL is missing.');
         return;
     }
 
@@ -140,7 +154,7 @@ app.get('/api/health', async (req, res) => {
         if (!dbConfig) {
             return res.status(500).json({
                 ok: false,
-                error: dbConfigError || 'DATABASE_URL אינו מוגדר או אינו תקין'
+                error: 'DATABASE_URL אינו מוגדר בהגדרות השרת'
             });
         }
         await pool.query('SELECT 1');
@@ -160,7 +174,7 @@ app.get('/api/trees', async (req, res) => {
         if (!dbConfig) {
             return res.status(500).json({
                 error: 'שגיאה בטעינת רשימת האילנות',
-                details: dbConfigError || 'DATABASE_URL חסר או לא תקין בהגדרות השרת'
+                details: 'DATABASE_URL חסר בהגדרות השרת'
             });
         }
 
@@ -210,7 +224,7 @@ app.get('/api/trees', async (req, res) => {
 app.post('/api/trees', async (req, res) => {
     try {
         if (!dbConfig) {
-            return res.status(500).json({ error: 'DATABASE_URL חסר או לא תקין בהגדרות השרת' });
+            return res.status(500).json({ error: 'DATABASE_URL חסר בהגדרות השרת' });
         }
 
         const title = (req.body && req.body.title ? String(req.body.title) : '').trim();
