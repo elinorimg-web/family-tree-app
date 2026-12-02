@@ -369,46 +369,61 @@ app.post('/api/trees', async (req, res) => {
 
         const title = (req.body && req.body.title ? String(req.body.title) : '').trim();
         const email = (req.body && req.body.email ? String(req.body.email) : '').trim() || null;
+        const ownerIdInput = (req.body && req.body.owner_id !== undefined && req.body.owner_id !== null && String(req.body.owner_id).trim() !== '')
+            ? String(req.body.owner_id).trim()
+            : null;
 
         if (!title) {
             return res.status(400).json({ error: 'יש להזין שם לאילן' });
         }
 
         const colsRes = await pool.query(`
-            SELECT column_name
+            SELECT column_name, is_nullable, data_type, udt_name
             FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = 'trees'
         `);
-        const cols = colsRes.rows.map(r => r.column_name);
-        const emailCol = cols.includes('owner_email')
-            ? 'owner_email'
-            : (cols.includes('email') ? 'email' : null);
-        const idMeta = await getColumnMeta('trees', 'tree_id');
-        const isIntId = idMeta && (idMeta.udtName === 'int4' || idMeta.udtName === 'int8' || idMeta.dataType === 'integer' || idMeta.dataType === 'bigint');
-        const generatedId = isIntId ? undefined : crypto.randomUUID();
+        const colsMeta = new Map(colsRes.rows.map(r => [r.column_name, r]));
+        const hasCol = (name) => colsMeta.has(name);
 
-        let result;
-        if (generatedId && emailCol) {
-            result = await pool.query(
-                `INSERT INTO trees (tree_id, ${emailCol}, title) VALUES ($1, $2, $3) RETURNING *`,
-                [generatedId, email, title]
-            );
-        } else if (generatedId) {
-            result = await pool.query(
-                `INSERT INTO trees (tree_id, title) VALUES ($1, $2) RETURNING *`,
-                [generatedId, title]
-            );
-        } else if (emailCol) {
-            result = await pool.query(
-                `INSERT INTO trees (${emailCol}, title) VALUES ($1, $2) RETURNING *`,
-                [email, title]
-            );
-        } else {
-            result = await pool.query(
-                'INSERT INTO trees (title) VALUES ($1) RETURNING *',
-                [title]
-            );
+        const emailCol = hasCol('owner_email')
+            ? 'owner_email'
+            : (hasCol('email') ? 'email' : null);
+
+        const idMeta = colsMeta.get('tree_id') || colsMeta.get('id');
+        const idUdt = String(idMeta?.udt_name || idMeta?.data_type || '').toLowerCase();
+        const isIntId = idUdt === 'int4' || idUdt === 'int8' || idUdt === 'integer' || idUdt === 'bigint';
+        const generatedId = isIntId ? null : crypto.randomUUID();
+
+        const insertCols = [];
+        const insertVals = [];
+
+        if (hasCol('tree_id') && generatedId) {
+            insertCols.push('tree_id');
+            insertVals.push(generatedId);
         }
+
+        if (hasCol('owner_id')) {
+            const ownerMeta = colsMeta.get('owner_id');
+            const ownerUdt = String(ownerMeta?.udt_name || ownerMeta?.data_type || '').toLowerCase();
+            const isIntOwner = ownerUdt === 'int4' || ownerUdt === 'int8' || ownerUdt === 'integer' || ownerUdt === 'bigint';
+            const resolvedOwnerId = ownerIdInput || email || (isIntOwner ? 1 : 'default_owner');
+            insertCols.push('owner_id');
+            insertVals.push(isIntOwner ? Number(resolvedOwnerId) : resolvedOwnerId);
+        }
+
+        if (emailCol) {
+            insertCols.push(emailCol);
+            insertVals.push(email);
+        }
+
+        insertCols.push('title');
+        insertVals.push(title);
+
+        const placeholders = insertVals.map((_, idx) => `$${idx + 1}`).join(', ');
+        const result = await pool.query(
+            `INSERT INTO trees (${insertCols.join(', ')}) VALUES (${placeholders}) RETURNING *`,
+            insertVals
+        );
 
         const row = result.rows[0] || {};
         if (row.tree_id === undefined && row.id !== undefined) {
