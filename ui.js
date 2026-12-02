@@ -433,7 +433,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const y = left.y + cardH / 2;
         const isDivorced = u.union_status === 'divorced';
         const dashAttr = isDivorced ? ' stroke-dasharray="6,4"' : '';
-        const strokeColor = isDivorced ? '#dc2626' : '#475569';
+        const strokeColor = isDivorced ? '#dc2626' : '#334155';
         const nodesAttr = String(u.partner_1_id) + ',' + String(u.partner_2_id);
 
         elements.push(
@@ -441,7 +441,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         );
     });
 
-    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם
+    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם (כל קבוצה מקבלת קו אחים משלה; בני דודים לא מחוברים יחד)
     const groupsByParentKey = new Map();
     Object.entries(parentsByChild || {}).forEach(function (entry) {
         const childId = entry[0];
@@ -463,14 +463,15 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         groupsByParentKey.get(sortedKey).childIds.push(String(childId));
     });
 
-    // מיון קבוצות לפי מיקום אופקי כדי לחלק גבהי מסלול נקיים (lanes) באותו רווח בין דורות
     const sortedGroups = Array.from(groupsByParentKey.values()).sort(function (a, b) {
-        const aMin = Math.min.apply(null, a.childIds.filter(function (id) { return Boolean(pos[id]); }).map(function (id) { return pos[id].x; }));
-        const bMin = Math.min.apply(null, b.childIds.filter(function (id) { return Boolean(pos[id]); }).map(function (id) { return pos[id].x; }));
+        const aChildXs = a.childIds.filter(function (id) { return Boolean(pos[id]); }).map(function (id) { return pos[id].x; });
+        const bChildXs = b.childIds.filter(function (id) { return Boolean(pos[id]); }).map(function (id) { return pos[id].x; });
+        const aMin = aChildXs.length ? Math.min.apply(null, aChildXs) : 0;
+        const bMin = bChildXs.length ? Math.min.apply(null, bChildXs) : 0;
         return aMin - bMin;
     });
 
-    const groupCounterPerBand = new Map();
+    const groupIndexPerBand = new Map();
 
     sortedGroups.forEach(function (group) {
         const parentIds = group.parentIds;
@@ -483,87 +484,79 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
 
         if (parentPositions.length === 0 || childPositions.length === 0) return;
 
-        let anchorX;
-        let anchorY;
+        let parentX;
+        let parentY;
         if (parentPositions.length >= 2) {
             const pA = parentPositions[0];
             const pB = parentPositions[1];
-            anchorX = (pA.x + pB.x + cardW) / 2;
-            anchorY = Math.max(pA.y, pB.y) + cardH / 2;
+            parentX = (pA.x + pB.x + cardW) / 2;
+            parentY = Math.max(pA.y, pB.y) + cardH / 2;
         } else {
             const single = parentPositions[0];
-            anchorX = single.x + cardW / 2;
-            anchorY = single.y + cardH;
+            parentX = single.x + cardW / 2;
+            parentY = single.y + cardH;
         }
 
         const maxParentBottom = Math.max.apply(
             null,
             parentPositions.map(function (p) { return p.y + cardH; })
         );
-        const firstChildTopY = Math.min.apply(
+        const minChildTopY = Math.min.apply(
             null,
             childPositions.map(function (item) { return item.p.y; })
         );
 
-        // גובה נקי בתוך המרווח שבין ההורים לילדים, עם הפרדת נתיבים (lane) בין קבוצות באותו מרווח
-        const gapStart = maxParentBottom + 14;
-        const gapEnd = Math.max(gapStart + 18, firstChildTopY - 14);
-        const bandKey = Math.round(maxParentBottom / 40) + '_' + Math.round(firstChildTopY / 40);
-        const laneIdx = groupCounterPerBand.get(bandKey) || 0;
-        groupCounterPerBand.set(bandKey, laneIdx + 1);
+        const gapStart = maxParentBottom + 12;
+        const gapEnd = Math.max(gapStart + 24, minChildTopY - 12);
+        const bandKey = Math.round(maxParentBottom / 40) + '_' + Math.round(minChildTopY / 40);
+        const laneIdx = groupIndexPerBand.get(bandKey) || 0;
+        groupIndexPerBand.set(bandKey, laneIdx + 1);
 
-        const usableSpan = Math.max(16, gapEnd - gapStart);
-        const laneRatio = ((laneIdx % 3) + 1) / 4; // 0.25, 0.5, 0.75 בתוך המרווח
-        const midY = Math.round(gapStart + usableSpan * laneRatio);
+        const usableHeight = Math.max(20, gapEnd - gapStart);
+        // קו האחים הכחול יושב תמיד בחלק התחתון הקרוב לילדים, וקו ההגעה מההורה מופרד בגובה כדי למנוע הצלבות מטעות
+        const siblingBusY = Math.round(gapStart + usableHeight * (0.65 + (laneIdx % 3) * 0.1));
+        const parentDropY = Math.round(gapStart + usableHeight * (0.25 + (laneIdx % 3) * 0.1));
 
+        const childXs = childPositions.map(function (item) { return item.p.x + cardW / 2; });
+        const siblingMinX = Math.min.apply(null, childXs);
+        const siblingMaxX = Math.max.apply(null, childXs);
+        const groupTargetX = (siblingMinX + siblingMaxX) / 2;
         const parentAndGroupNodes = childIds.concat(parentIds).join(',');
 
-        // 1. ירידה מההורה/זוג אל גובה המסלול הייחודי של הקבוצה
+        // א. ירידה מההורה/זוג אל גובה הגישה של הקבוצה הזו בלבד
         elements.push(
-            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + anchorX + '" y1="' + anchorY + '" x2="' + anchorX + '" y2="' + midY + '" stroke="#64748b" stroke-width="2.2" opacity="0.9"></line>'
+            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentY + '" x2="' + parentX + '" y2="' + parentDropY + '" stroke="#64748b" stroke-width="2.2" opacity="0.9"></line>'
         );
 
-        if (childPositions.length === 1) {
-            const singleChildX = childPositions[0].p.x + cardW / 2;
-            const singleChildY = childPositions[0].p.y;
-            const d = 'M ' + anchorX + ' ' + midY + ' L ' + singleChildX + ' ' + midY + ' L ' + singleChildX + ' ' + singleChildY;
+        // ב. גישה אופקית קצרה מ-parentX אל מרכז קבוצת הילדים של הקבוצה הזו (אם יש הזזה אופקית)
+        if (Math.abs(parentX - groupTargetX) > 1) {
             elements.push(
-                '<path class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" d="' + d + '" fill="none" stroke="#64748b" stroke-width="2.2" opacity="0.9"></path>'
+                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentDropY + '" x2="' + groupTargetX + '" y2="' + parentDropY + '" stroke="#64748b" stroke-width="2" opacity="0.88"></line>'
             );
-        } else {
-            // 2. פס אחים אופקי מדויק: מחבר רק בין הילדים של קבוצת ההורים הזו בלבד
-            const childXs = childPositions.map(function (item) { return item.p.x + cardW / 2; });
-            const siblingMinX = Math.min.apply(null, childXs);
-            const siblingMaxX = Math.max.apply(null, childXs);
-            const siblingNodesAttr = childPositions.map(function (item) { return item.cid; }).join(',');
-
-            if (siblingMaxX > siblingMinX) {
-                elements.push(
-                    '<line class="tree-edge" data-nodes="' + escapeSearchHtml(siblingNodesAttr) + '" x1="' + siblingMinX + '" y1="' + midY + '" x2="' + siblingMaxX + '" y2="' + midY + '" stroke="#2563eb" stroke-width="2.4" opacity="0.95"></line>'
-                );
-            }
-
-            // 3. קישור מקומי קצר מ-anchorX אל פס האחים של אותה קבוצה רק אם anchorX מחוץ לטווח הילדים
-            if (anchorX < siblingMinX) {
-                elements.push(
-                    '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + anchorX + '" y1="' + midY + '" x2="' + siblingMinX + '" y2="' + midY + '" stroke="#64748b" stroke-width="2" opacity="0.88"></line>'
-                );
-            } else if (anchorX > siblingMaxX) {
-                elements.push(
-                    '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + siblingMaxX + '" y1="' + midY + '" x2="' + anchorX + '" y2="' + midY + '" stroke="#64748b" stroke-width="2" opacity="0.88"></line>'
-                );
-            }
-
-            // 4. קו אנכי לכל ילד מקבוצת ההורים הזו אל הכרטיס שלו
-            childPositions.forEach(function (item) {
-                const cx = item.p.x + cardW / 2;
-                const cy = item.p.y;
-                const nodePair = item.cid + ',' + parentIds.join(',');
-                elements.push(
-                    '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodePair) + '" x1="' + cx + '" y1="' + midY + '" x2="' + cx + '" y2="' + cy + '" stroke="#64748b" stroke-width="2.2" opacity="0.9"></line>'
-                );
-            });
         }
+
+        // ג. ירידה מנקודת הגישה אל פס האחים של הקבוצה הזו
+        elements.push(
+            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + groupTargetX + '" y1="' + parentDropY + '" x2="' + groupTargetX + '" y2="' + siblingBusY + '" stroke="#64748b" stroke-width="2.2" opacity="0.9"></line>'
+        );
+
+        // ד. פס אחים כחול: מחבר אך ורק בין הילדים של קבוצת ההורים הזו (כשיש לפחות 2 אחים)
+        if (childPositions.length >= 2 && siblingMaxX > siblingMinX) {
+            const siblingNodesAttr = childPositions.map(function (item) { return item.cid; }).join(',');
+            elements.push(
+                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(siblingNodesAttr) + '" x1="' + siblingMinX + '" y1="' + siblingBusY + '" x2="' + siblingMaxX + '" y2="' + siblingBusY + '" stroke="#2563eb" stroke-width="2.6" opacity="0.96"></line>'
+            );
+        }
+
+        // ה. קו אנכי לכל ילד מקבוצת ההורים הזו מפס האחים שלו אל הכרטיס שלו
+        childPositions.forEach(function (item) {
+            const cx = item.p.x + cardW / 2;
+            const cy = item.p.y;
+            const nodePair = item.cid + ',' + parentIds.join(',');
+            elements.push(
+                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodePair) + '" x1="' + cx + '" y1="' + siblingBusY + '" x2="' + cx + '" y2="' + cy + '" stroke="#2563eb" stroke-width="2.2" opacity="0.92"></line>'
+            );
+        });
     });
 
     return '<svg width="' + maxW + '" height="' + totalH + '" viewBox="0 0 ' + maxW + ' ' + totalH + '" style="position:absolute; top:0; left:0; pointer-events:none; z-index:8;">' + elements.join('') + '</svg>';
