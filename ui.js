@@ -441,7 +441,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         );
     });
 
-    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם (למניעת קווי אחים כוזבים בין קבוצות שונות באותו דור)
+    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם
     const groupsByParentKey = new Map();
     Object.entries(parentsByChild || {}).forEach(function (entry) {
         const childId = entry[0];
@@ -463,7 +463,16 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         groupsByParentKey.get(sortedKey).childIds.push(String(childId));
     });
 
-    groupsByParentKey.forEach(function (group) {
+    // מיון קבוצות לפי מיקום אופקי כדי לחלק גבהי מסלול נקיים (lanes) באותו רווח בין דורות
+    const sortedGroups = Array.from(groupsByParentKey.values()).sort(function (a, b) {
+        const aMin = Math.min.apply(null, a.childIds.filter(function (id) { return Boolean(pos[id]); }).map(function (id) { return pos[id].x; }));
+        const bMin = Math.min.apply(null, b.childIds.filter(function (id) { return Boolean(pos[id]); }).map(function (id) { return pos[id].x; }));
+        return aMin - bMin;
+    });
+
+    const groupCounterPerBand = new Map();
+
+    sortedGroups.forEach(function (group) {
         const parentIds = group.parentIds;
         const childIds = Array.from(new Set(group.childIds));
         const parentPositions = parentIds.map(function (pid) { return pos[pid]; }).filter(Boolean);
@@ -487,16 +496,31 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             anchorY = single.y + cardH;
         }
 
+        const maxParentBottom = Math.max.apply(
+            null,
+            parentPositions.map(function (p) { return p.y + cardH; })
+        );
         const firstChildTopY = Math.min.apply(
             null,
             childPositions.map(function (item) { return item.p.y; })
         );
-        const midY = (anchorY + firstChildTopY) / 2;
+
+        // גובה נקי בתוך המרווח שבין ההורים לילדים, עם הפרדת נתיבים (lane) בין קבוצות באותו מרווח
+        const gapStart = maxParentBottom + 14;
+        const gapEnd = Math.max(gapStart + 18, firstChildTopY - 14);
+        const bandKey = Math.round(maxParentBottom / 40) + '_' + Math.round(firstChildTopY / 40);
+        const laneIdx = groupCounterPerBand.get(bandKey) || 0;
+        groupCounterPerBand.set(bandKey, laneIdx + 1);
+
+        const usableSpan = Math.max(16, gapEnd - gapStart);
+        const laneRatio = ((laneIdx % 3) + 1) / 4; // 0.25, 0.5, 0.75 בתוך המרווח
+        const midY = Math.round(gapStart + usableSpan * laneRatio);
+
         const parentAndGroupNodes = childIds.concat(parentIds).join(',');
 
-        // קו יורד מנקודת ההורים/זוג אל המסדרון של הקבוצה הזו
+        // 1. ירידה מההורה/זוג אל גובה המסלול הייחודי של הקבוצה
         elements.push(
-            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + anchorX + '" y1="' + anchorY + '" x2="' + anchorX + '" y2="' + midY + '" stroke="#64748b" stroke-width="2.4" opacity="0.92"></line>'
+            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + anchorX + '" y1="' + anchorY + '" x2="' + anchorX + '" y2="' + midY + '" stroke="#64748b" stroke-width="2.2" opacity="0.9"></line>'
         );
 
         if (childPositions.length === 1) {
@@ -504,10 +528,10 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             const singleChildY = childPositions[0].p.y;
             const d = 'M ' + anchorX + ' ' + midY + ' L ' + singleChildX + ' ' + midY + ' L ' + singleChildX + ' ' + singleChildY;
             elements.push(
-                '<path class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" d="' + d + '" fill="none" stroke="#64748b" stroke-width="2.4" opacity="0.92"></path>'
+                '<path class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" d="' + d + '" fill="none" stroke="#64748b" stroke-width="2.2" opacity="0.9"></path>'
             );
         } else {
-            // פס אחים אופקי: מחבר רק בין הילדים של קבוצת ההורים הזו
+            // 2. פס אחים אופקי מדויק: מחבר רק בין הילדים של קבוצת ההורים הזו בלבד
             const childXs = childPositions.map(function (item) { return item.p.x + cardW / 2; });
             const siblingMinX = Math.min.apply(null, childXs);
             const siblingMaxX = Math.max.apply(null, childXs);
@@ -519,7 +543,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
                 );
             }
 
-            // חיבור מקומי מ-anchorX אל פס האחים של הקבוצה הזו אם ההורה מוסט לצד
+            // 3. קישור מקומי קצר מ-anchorX אל פס האחים של אותה קבוצה רק אם anchorX מחוץ לטווח הילדים
             if (anchorX < siblingMinX) {
                 elements.push(
                     '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + anchorX + '" y1="' + midY + '" x2="' + siblingMinX + '" y2="' + midY + '" stroke="#64748b" stroke-width="2" opacity="0.88"></line>'
@@ -530,13 +554,13 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
                 );
             }
 
-            // קו אנכי לכל ילד מקבוצת ההורים הזו
+            // 4. קו אנכי לכל ילד מקבוצת ההורים הזו אל הכרטיס שלו
             childPositions.forEach(function (item) {
                 const cx = item.p.x + cardW / 2;
                 const cy = item.p.y;
                 const nodePair = item.cid + ',' + parentIds.join(',');
                 elements.push(
-                    '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodePair) + '" x1="' + cx + '" y1="' + midY + '" x2="' + cx + '" y2="' + cy + '" stroke="#64748b" stroke-width="2.4" opacity="0.92"></line>'
+                    '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodePair) + '" x1="' + cx + '" y1="' + midY + '" x2="' + cx + '" y2="' + cy + '" stroke="#64748b" stroke-width="2.2" opacity="0.9"></line>'
                 );
             });
         }
