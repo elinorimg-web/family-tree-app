@@ -324,8 +324,9 @@ function computeExactGenerations(people, rels, unionsList) {
 
     (people || []).forEach(p => {
         const idStr = String(p.person_id);
-        if (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(Number(p.manual_gen))) {
-            gen[idStr] = Math.max(0, Number(p.manual_gen));
+        const rawManual = Number(p.manual_gen);
+        if (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(rawManual)) {
+            gen[idStr] = Math.max(0, Math.min(25, Math.floor(rawManual)));
         } else {
             gen[idStr] = 0;
         }
@@ -347,10 +348,10 @@ function computeExactGenerations(people, rels, unionsList) {
             const hasChildManual = childManual !== null && childManual !== undefined && childManual !== '' && !Number.isNaN(Number(childManual));
 
             if (!hasChildManual && gen[cId] < gen[pId] + 1) {
-                gen[cId] = gen[pId] + 1;
+                gen[cId] = Math.min(25, gen[pId] + 1);
                 changed = true;
             } else if (!hasParentManual && gen[cId] > 0 && gen[pId] > gen[cId] - 1) {
-                gen[pId] = gen[cId] - 1;
+                gen[pId] = Math.max(0, gen[cId] - 1);
                 changed = true;
             }
         });
@@ -392,8 +393,8 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
     const lines = [];
 
     (unionsList || []).forEach(u => {
-        const p1 = pos[u.partner_1_id];
-        const p2 = pos[u.partner_2_id];
+        const p1 = pos[String(u.partner_1_id)];
+        const p2 = pos[String(u.partner_2_id)];
         if (!p1 || !p2) return;
 
         const left = p1.x < p2.x ? p1 : p2;
@@ -412,10 +413,10 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
     });
 
     Object.entries(parentsByChild || {}).forEach(([childId, pIds]) => {
-        const cPos = pos[childId];
+        const cPos = pos[String(childId)];
         if (!cPos || !pIds || pIds.length === 0) return;
 
-        const validParents = pIds.map(pid => ({ pid, p: pos[pid] })).filter(item => item.p);
+        const validParents = pIds.map(pid => ({ pid, p: pos[String(pid)] })).filter(item => item.p);
         if (validParents.length === 0) return;
 
         const childTopX = cPos.x + cardW / 2;
@@ -443,10 +444,11 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         );
     });
 
-    return `<svg width="${maxW}" height="${totalH}" style="position:absolute; top:0; left:0; pointer-events:none; z-index:5;">${lines.join('')}</svg>`;
+    return `<svg width="${maxW}" height="${totalH}" viewBox="0 0 ${maxW} ${totalH}" style="position:absolute; top:0; left:0; pointer-events:none; z-index:5;">${lines.join('')}</svg>`;
 }
 
 function buildPersonCardHTML(p, x, y) {
+    const pidStr = String(p.person_id);
     const isDeceased = p.is_living === false;
     let statusClass = '';
     if (isDeceased) {
@@ -455,11 +457,11 @@ function buildPersonCardHTML(p, x, y) {
         else statusClass = 'deceased';
     }
     const genderClass = p.gender === 'female' ? 'female' : (p.gender === 'unknown' ? 'unknown-gender' : 'male');
-    const focusRing = String(p.person_id) === String(focusedPersonId) ? 'outline: 3px solid #d97706;' : '';
-    const isSearched = window.activeSearchHighlightPersonId && String(p.person_id) === String(window.activeSearchHighlightPersonId);
+    const focusRing = pidStr === String(focusedPersonId) ? 'outline: 3px solid #d97706;' : '';
+    const isSearched = window.activeSearchHighlightPersonId && pidStr === String(window.activeSearchHighlightPersonId);
     const searchedClass = isSearched ? ' search-matched' : '';
 
-    return '<div data-person-id="' + escapeSearchHtml(p.person_id) + '" onmouseenter="highlightConnections(\'' + p.person_id + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + p.person_id + '\')" oncontextmenu="openContextMenu(event, \'' + p.person_id + '\')" class="node-card ' + genderClass + ' ' + statusClass + searchedClass + '" style="left:' + x + 'px; top:' + y + 'px;' + focusRing + '">' +
+    return '<div data-person-id="' + escapeSearchHtml(pidStr) + '" onmouseenter="highlightConnections(\'' + pidStr.replace(/'/g, "\\'") + '\')" onmouseleave="clearHighlights()" onclick="showPersonDetails(\'' + pidStr.replace(/'/g, "\\'") + '\')" oncontextmenu="if (typeof openContextMenu === \'function\') openContextMenu(event, \'' + pidStr.replace(/'/g, "\\'") + '\')" class="node-card ' + genderClass + ' ' + statusClass + searchedClass + '" style="left:' + Math.round(x) + 'px; top:' + Math.round(y) + 'px;' + focusRing + '">' +
         '<div class="node-name">' + escapeSearchHtml(formatFullName(p)) + '</div></div>';
 }
 
@@ -473,13 +475,16 @@ function drawExactTree(allPeopleMap, relationships, unionsList) {
         : safePeopleMap;
 
     const people = Object.values(peopleMap);
-    if (people.length === 0) return '<p style="direction:rtl;">אין אנשים להצגה.</p>';
+    if (people.length === 0) return '<p style="direction:rtl; padding:16px;">אין אנשים להצגה.</p>';
 
     const normalizedPeople = people.map(p => {
         const parsedManual = (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(Number(p.manual_gen)))
             ? Number(p.manual_gen)
             : p.manual_gen;
-        return Object.assign({}, p, { manual_gen: parsedManual });
+        return Object.assign({}, p, {
+            person_id: String(p.person_id),
+            manual_gen: parsedManual
+        });
     });
 
     const gen = computeExactGenerations(normalizedPeople, safeRels, safeUnions);
@@ -499,21 +504,23 @@ function drawExactTree(allPeopleMap, relationships, unionsList) {
 
     const parentsByChild = {};
     safeRels.forEach(r => {
-        if (!peopleMap[r.parent_id] || !peopleMap[r.child_id]) return;
-        if (!parentsByChild[r.child_id]) parentsByChild[r.child_id] = [];
-        if (!parentsByChild[r.child_id].includes(r.parent_id)) parentsByChild[r.child_id].push(r.parent_id);
+        const pId = String(r.parent_id);
+        const cId = String(r.child_id);
+        if (!peopleMap[pId] || !peopleMap[cId]) return;
+        if (!parentsByChild[cId]) parentsByChild[cId] = [];
+        if (!parentsByChild[cId].includes(pId)) parentsByChild[cId].push(pId);
     });
 
-    const cardW = 165, cardH = 58, gapX = 75, rowStepY = 185, labelW = 95;
+    const cardW = 165, cardH = 58, gapX = 75, rowStepY = 185, labelW = 95, leftMargin = 40;
     const pos = {};
-    let maxW = 720;
+    let maxRowW = 600;
     const globalPlaced = new Set();
 
     function getAnchorX(childId) {
         const pIds = (parentsByChild[childId] || []).filter(pid => pos[pid]);
         if (pIds.length === 0) return 999999;
-        if (pIds.length >= 2) return (pos[pIds.at(0)].x + pos[pIds.at(1)].x + cardW) / 2;
-        return pos[pIds.at(0)].x + cardW / 2;
+        if (pIds.length >= 2) return (pos[pIds[0]].x + pos[pIds[1]].x + cardW) / 2;
+        return pos[pIds[0]].x + cardW / 2;
     }
 
     const genValues = Object.values(gen);
@@ -525,19 +532,19 @@ function drawExactTree(allPeopleMap, relationships, unionsList) {
         const sortedIds = [...ids].sort((a, b) => {
             const ax = getAnchorX(a), bx = getAnchorX(b);
             if (ax !== bx) return ax - bx;
-            return safeUnions.filter(u => u.partner_1_id === b || u.partner_2_id === b).length -
-                   safeUnions.filter(u => u.partner_1_id === a || u.partner_2_id === a).length;
+            return safeUnions.filter(u => String(u.partner_1_id) === b || String(u.partner_2_id) === b).length -
+                   safeUnions.filter(u => String(u.partner_1_id) === a || String(u.partner_2_id) === a).length;
         });
 
         sortedIds.forEach(id => {
             if (globalPlaced.has(id)) return;
-            const myUnions = safeUnions.filter(u =>
-                (u.partner_1_id === id || u.partner_2_id === id) &&
-                peopleMap[u.partner_1_id] &&
-                peopleMap[u.partner_2_id]
-            );
-            const divorced = [...new Set(myUnions.filter(u => u.union_status === 'divorced').map(u => u.partner_1_id === id ? u.partner_2_id : u.partner_1_id))];
-            const married = [...new Set(myUnions.filter(u => u.union_status !== 'divorced').map(u => u.partner_1_id === id ? u.partner_2_id : u.partner_1_id))];
+            const myUnions = safeUnions.filter(u => {
+                const u1 = String(u.partner_1_id);
+                const u2 = String(u.partner_2_id);
+                return (u1 === id || u2 === id) && peopleMap[u1] && peopleMap[u2];
+            });
+            const divorced = [...new Set(myUnions.filter(u => u.union_status === 'divorced').map(u => String(u.partner_1_id) === id ? String(u.partner_2_id) : String(u.partner_1_id)))];
+            const married = [...new Set(myUnions.filter(u => u.union_status !== 'divorced').map(u => String(u.partner_1_id) === id ? String(u.partner_2_id) : String(u.partner_1_id)))];
 
             divorced.forEach(did => {
                 if (ids.includes(did) && !globalPlaced.has(did)) {
@@ -558,14 +565,13 @@ function drawExactTree(allPeopleMap, relationships, unionsList) {
         });
 
         const rowW = ordered.length * cardW + Math.max(0, ordered.length - 1) * gapX;
-        if (rowW + labelW + 100 > maxW) maxW = rowW + labelW + 100;
+        if (rowW > maxRowW) maxRowW = rowW;
         ordered.forEach((id, idx) => {
-            pos[id] = { x: 40 + idx * (cardW + gapX), y: 24 + g * rowStepY, rowW };
+            pos[id] = { x: leftMargin + idx * (cardW + gapX), y: 24 + g * rowStepY, rowW };
         });
     }
 
-    const contentAreaW = maxW - labelW - 40;
-    Object.values(pos).forEach(p => { p.x += (contentAreaW - p.rowW) / 2; });
+    const maxW = Math.max(760, maxRowW + labelW + leftMargin * 2);
     const totalRows = maxGenIndex + 1;
     const totalH = totalRows * rowStepY + 20;
 
@@ -583,7 +589,7 @@ function drawExactTree(allPeopleMap, relationships, unionsList) {
         .map(p => buildPersonCardHTML(p, pos[p.person_id].x, pos[p.person_id].y))
         .join('');
 
-    return '<div class="svg-board" style="width:' + maxW + 'px; height:' + totalH + 'px;">' + bandsHtml + svg + cardsHtml + '</div>';
+    return '<div class="svg-board" style="position:relative; width:' + maxW + 'px; height:' + totalH + 'px;">' + bandsHtml + svg + cardsHtml + '</div>';
 }
 
 function showPersonDetails(personId) {
@@ -656,6 +662,136 @@ window.updateFloatingGenerationBadge = function () {
     badge.textContent = 'דור ' + currentGen;
 };
 
+function getCustomSurnames() {
+    try {
+        const raw = localStorage.getItem('custom_family_surnames_v1');
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter(s => s && !String(s).includes('?')) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function saveCustomSurname(name) {
+    const clean = String(name || '').trim();
+    if (!clean || clean.includes('?')) return;
+    const list = getCustomSurnames();
+    if (!list.includes(clean)) {
+        list.push(clean);
+        localStorage.setItem('custom_family_surnames_v1', JSON.stringify(list));
+    }
+}
+
+async function openTreesSummaryModal() {
+    const modal = document.getElementById('treesSummaryModal');
+    const statsEl = document.getElementById('treesSummaryStats');
+    const countContainer = document.getElementById('treesCountContainer');
+    const surnamesEl = document.getElementById('surnamesListContainer');
+
+    if (modal) modal.style.display = 'flex';
+    if (statsEl) statsEl.textContent = 'טוען נתוני סיכום...';
+    if (countContainer) countContainer.innerHTML = '';
+
+    let treesList = [];
+    let serverSurnames = [];
+    let totalIndividuals = 0;
+
+    try {
+        const res = await fetch('/api/trees/summary', { cache: 'no-store' });
+        if (res.ok) {
+            const summaryData = await res.json();
+            treesList = Array.isArray(summaryData.trees) ? summaryData.trees : [];
+            serverSurnames = Array.isArray(summaryData.surnames) ? summaryData.surnames : [];
+            totalIndividuals = Number(summaryData.total_individuals ?? 0);
+        } else {
+            const treesRes = await fetch('/api/trees', { cache: 'no-store' });
+            if (treesRes.ok) {
+                const tData = await treesRes.json();
+                treesList = Array.isArray(tData) ? tData : [];
+            }
+        }
+    } catch (err) {
+        console.warn('[openTreesSummaryModal]', err);
+    }
+
+    if (!treesList.length) {
+        const selectEl = document.getElementById('treeSelect');
+        treesList = selectEl
+            ? Array.from(selectEl.options).filter(o => o.value).map(o => ({
+                tree_id: o.value,
+                title: o.textContent,
+                people_count: 0
+            }))
+            : [];
+    }
+
+    const computedTotalPeople = treesList.reduce((acc, t) => {
+        const c = Number(t.people_count ?? t.records_count ?? t.total_people ?? t.count ?? 0);
+        return acc + (Number.isFinite(c) ? c : 0);
+    }, 0);
+
+    const finalTotalPeople = totalIndividuals > 0 ? totalIndividuals : computedTotalPeople;
+
+    if (statsEl) {
+        statsEl.textContent = 'סה"כ אילנות: ' + treesList.length + ' | סה"כ רשומות: ' + finalTotalPeople;
+    }
+
+    if (countContainer) {
+        if (treesList.length === 0) {
+            countContainer.innerHTML = '<p>אין אילנות להצגה.</p>';
+        } else {
+            countContainer.innerHTML =
+                '<table class="summary-table"><thead><tr><th>שם האילן</th><th>כמות רשומות</th><th>פתיחה</th></tr></thead><tbody>' +
+                treesList.map(t => {
+                    const tid = String(t.tree_id ?? t.id ?? '');
+                    const title = t.title || ('אילן #' + tid);
+                    const count = Number(t.people_count ?? t.records_count ?? t.total_people ?? t.count ?? 0);
+                    const safeCount = Number.isFinite(count) ? count : 0;
+                    return `<tr>
+                        <td>${escapeSearchHtml(title)}</td>
+                        <td><strong>${safeCount}</strong></td>
+                        <td><button type="button" class="tree-access-link" onclick="document.getElementById('treesSummaryModal').style.display='none'; document.getElementById('treeSelect').value='${escapeSearchHtml(tid)}'; document.getElementById('treeSelect').dispatchEvent(new Event('change'));">פתח אילן</button></td>
+                    </tr>`;
+                }).join('') +
+                '</tbody></table>';
+        }
+    }
+
+    if (surnamesEl) {
+        const surnamesMap = new Map();
+
+        serverSurnames.forEach(item => {
+            const name = String(item && item.surname ? item.surname : '').trim();
+            if (name && !name.includes('?')) {
+                const cnt = Number(item.count || 0);
+                surnamesMap.set(name, (surnamesMap.get(name) || 0) + (Number.isFinite(cnt) ? cnt : 0));
+            }
+        });
+
+        Object.values(currentPeopleMap || {}).forEach(p => {
+            const ln = (p && p.last_name ? String(p.last_name) : '').trim();
+            if (ln && !ln.includes('?') && !surnamesMap.has(ln)) {
+                surnamesMap.set(ln, 1);
+            }
+        });
+
+        getCustomSurnames().forEach(s => {
+            if (!surnamesMap.has(s)) {
+                surnamesMap.set(s, 0);
+            }
+        });
+
+        const sortedSurnames = Array.from(surnamesMap.entries())
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'he'));
+
+        surnamesEl.innerHTML = sortedSurnames.length > 0
+            ? sortedSurnames.map(([name, cnt]) =>
+                `<span class="surname-chip">${escapeSearchHtml(name)}${cnt > 0 ? ` (${cnt})` : ''}</span>`
+            ).join('')
+            : '<span>אין שמות משפחה להצגה.</span>';
+    }
+}
+
 function initCanvasPanAndBadge() {
     const canvas = document.querySelector('.tree-canvas');
     if (canvas && canvas.dataset.panBound !== 'true') {
@@ -705,35 +841,23 @@ function initCanvasPanAndBadge() {
     const summaryBtn = document.getElementById('btnOpenSummaryModal');
     if (summaryBtn && summaryBtn.dataset.bound !== 'true') {
         summaryBtn.dataset.bound = 'true';
-        summaryBtn.addEventListener('click', function () {
-            const modal = document.getElementById('treesSummaryModal');
-            const statsEl = document.getElementById('treesSummaryStats');
-            const selectEl = document.getElementById('treeSelect');
-            const countContainer = document.getElementById('treesCountContainer');
-            const surnamesEl = document.getElementById('surnamesListContainer');
+        summaryBtn.addEventListener('click', openTreesSummaryModal);
+    }
 
-            const treeOptions = selectEl ? Array.from(selectEl.options).filter(o => o.value) : [];
-            if (statsEl) {
-                statsEl.textContent = 'סה"כ אילנות רשומים: ' + treeOptions.length;
+    const addSurnameBtn = document.getElementById('btnAddCustomSurname');
+    const surnameInput = document.getElementById('customSurnameInput');
+    if (addSurnameBtn && addSurnameBtn.dataset.bound !== 'true') {
+        addSurnameBtn.dataset.bound = 'true';
+        addSurnameBtn.addEventListener('click', function () {
+            if (!surnameInput) return;
+            const val = surnameInput.value.trim();
+            if (!val || val.includes('?')) {
+                alert('נא להזין שם משפחה תקין ללא סימן שאלה (?)');
+                return;
             }
-            if (countContainer) {
-                if (treeOptions.length === 0) {
-                    countContainer.innerHTML = '<p>אין אילנות להצגה.</p>';
-                } else {
-                    countContainer.innerHTML = '<table class="summary-table"><thead><tr><th>שם האילן</th><th>פתיחה</th></tr></thead><tbody>' +
-                        treeOptions.map(o => `<tr><td>${escapeSearchHtml(o.textContent)}</td><td><button type="button" class="tree-access-link" onclick="document.getElementById('treesSummaryModal').style.display='none'; document.getElementById('treeSelect').value='${escapeSearchHtml(o.value)}'; document.getElementById('treeSelect').dispatchEvent(new Event('change'));">פתח אילן</button></td></tr>`).join('') +
-                        '</tbody></table>';
-                }
-            }
-            if (surnamesEl) {
-                const surnames = new Set();
-                Object.values(currentPeopleMap || {}).forEach(p => {
-                    const ln = (p && p.last_name ? String(p.last_name) : '').trim();
-                    if (ln && !ln.includes('?')) surnames.add(ln);
-                });
-                surnamesEl.innerHTML = Array.from(surnames).map(s => `<span class="surname-chip">${escapeSearchHtml(s)}</span>`).join('') || '<span>אין שמות משפחה להצגה.</span>';
-            }
-            if (modal) modal.style.display = 'flex';
+            saveCustomSurname(val);
+            surnameInput.value = '';
+            openTreesSummaryModal();
         });
     }
 
