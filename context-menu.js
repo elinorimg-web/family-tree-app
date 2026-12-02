@@ -1,3 +1,71 @@
 (function initContextMenuFix() {
-    // מנוטרל זמנית לצורך בדיקת הקפיאה בתפריט הקליק הימני
+    const PAD = 12;
+
+    function clampMenuToViewport(menu, clientX, clientY) {
+        if (!menu) return;
+
+        menu.style.position = 'fixed';
+        menu.style.zIndex = '9999';
+        menu.style.maxHeight = 'calc(100vh - 24px)';
+        menu.style.overflowY = 'auto';
+        menu.style.boxSizing = 'border-box';
+        menu.style.display = 'block';
+        menu.style.visibility = 'hidden';
+        menu.style.left = '0px';
+        menu.style.top = '0px';
+
+        const rect = menu.getBoundingClientRect();
+        const vw = window.innerWidth || document.documentElement.clientWidth;
+        const vh = window.innerHeight || document.documentElement.clientHeight;
+
+        const baseX = typeof clientX === 'number' && Number.isFinite(clientX) ? clientX : vw / 2;
+        const baseY = typeof clientY === 'number' && Number.isFinite(clientY) ? clientY : vh / 2;
+
+        let left = baseX;
+        let top = baseY;
+
+        if (left + rect.width > vw - PAD) {
+            left = vw - rect.width - PAD;
+        }
+        if (left < PAD) {
+            left = PAD;
+        }
+
+        if (top + rect.height > vh - PAD) {
+            top = vh - rect.height - PAD;
+        }
+        if (top < PAD) {
+            top = PAD;
+        }
+
+        menu.style.left = Math.round(left) + 'px';
+        menu.style.top = Math.round(top) + 'px';
+        menu.style.visibility = 'visible';
+    }
+
+    document.addEventListener(
+        'contextmenu',
+        function (event) {
+            const card = event.target && event.target.closest ? event.target.closest('.node-card') : null;
+            if (!card) return;
+
+            const menu = document.getElementById('contextMenu');
+            if (!menu) return;
+
+            requestAnimationFrame(function () {
+                clampMenuToViewport(menu, event.clientX, event.clientY);
+            });
+        },
+        true
+    );
+
+    window.addEventListener('resize', function () {
+        const menu = document.getElementById('contextMenu');
+        if (!menu) return;
+        const isVisible = getComputedStyle(menu).display !== 'none';
+        if (!isVisible) return;
+        const rect = menu.getBoundingClientRect();
+        clampMenuToViewport(menu, rect.left, rect.top);
+    });
 })();
+
