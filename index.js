@@ -243,6 +243,50 @@ async function safeQueryTreeRows(tableName, rawTreeId, orderByClause) {
     return pool.query(sql, [String(rawTreeId)]);
 }
 
+async function queryTreesWithCounts() {
+    const colsRes = await pool.query(`
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'trees'
+    `);
+    const cols = colsRes.rows.map(r => r.column_name);
+
+    const idCol = cols.includes('tree_id') ? 'tree_id' : (cols.includes('id') ? 'id' : null);
+    const titleCol = cols.includes('title') ? 'title' : null;
+    const emailCol = cols.includes('owner_email')
+        ? 'owner_email'
+        : (cols.includes('email') ? 'email' : null);
+    const createdCol = cols.includes('created_at') ? 'created_at' : null;
+
+    const selectParts = ['t.*'];
+    if (idCol && idCol !== 'tree_id') {
+        selectParts.push(`t.${idCol} AS tree_id`);
+    }
+    if (emailCol && emailCol !== 'owner_email') {
+        selectParts.push(`t.${emailCol} AS owner_email`);
+    }
+
+    const joinKey = idCol ? `t.${idCol}::text = i.tree_id::text` : 'FALSE';
+    selectParts.push(`COUNT(i.person_id)::int AS people_count`);
+    selectParts.push(`COUNT(i.person_id)::int AS records_count`);
+    selectParts.push(`COUNT(i.person_id)::int AS count`);
+    selectParts.push(`COUNT(i.person_id)::int AS total_people`);
+
+    const groupByParts = cols.map(c => `t.${c}`);
+    const orderSql = idCol ? `ORDER BY t.${idCol} DESC` : '';
+
+    const sql = `
+        SELECT ${selectParts.join(', ')}
+        FROM trees t
+        LEFT JOIN individuals i ON ${joinKey}
+        ${groupByParts.length > 0 ? `GROUP BY ${groupByParts.join(', ')}` : ''}
+        ${orderSql}
+    `;
+
+    const result = await pool.query(sql);
+    return result.rows;
+}
+
 app.get('/api/health', async (req, res) => {
     try {
         if (!poolConfig) {
@@ -272,39 +316,8 @@ app.get('/api/trees', async (req, res) => {
             });
         }
 
-        const colsRes = await pool.query(`
-            SELECT column_name
-            FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = 'trees'
-        `);
-        const cols = colsRes.rows.map(r => r.column_name);
-
-        const idCol = cols.includes('tree_id') ? 'tree_id' : (cols.includes('id') ? 'id' : null);
-        const titleCol = cols.includes('title') ? 'title' : null;
-        const emailCol = cols.includes('owner_email')
-            ? 'owner_email'
-            : (cols.includes('email') ? 'email' : null);
-        const createdCol = cols.includes('created_at') ? 'created_at' : null;
-
-        const selectParts = [];
-        if (idCol) {
-            selectParts.push(idCol === 'tree_id' ? 'tree_id' : `${idCol} AS tree_id`);
-        }
-        if (emailCol) {
-            selectParts.push(emailCol === 'owner_email' ? 'owner_email' : `${emailCol} AS owner_email`);
-        }
-        if (titleCol) {
-            selectParts.push('title');
-        }
-        if (createdCol) {
-            selectParts.push('created_at');
-        }
-
-        const selectSql = selectParts.length > 0 ? selectParts.join(', ') : '*';
-        const orderSql = idCol ? `ORDER BY ${idCol} DESC` : '';
-
-        const result = await pool.query(`SELECT ${selectSql} FROM trees ${orderSql}`);
-        res.json(result.rows);
+        const rows = await queryTreesWithCounts();
+        res.json(rows);
     } catch (err) {
         console.error('[GET /api/trees]', err);
         res.status(500).json({
@@ -312,6 +325,41 @@ app.get('/api/trees', async (req, res) => {
             details: err && err.message ? err.message : String(err),
             code: err && err.code ? err.code : null
         });
+    }
+});
+
+app.get('/api/trees/summary', async (req, res) => {
+    try {
+        if (!poolConfig) {
+            return res.status(500).json({ error: 'DATABASE_URL חסר בהגדרות השרת' });
+        }
+
+        const treesRows = await queryTreesWithCounts();
+        const surnamesRes = await pool.query(`
+            SELECT
+                TRIM(surname) AS surname,
+                COUNT(*)::int AS count
+            FROM (
+                SELECT COALESCE(NULLIF(TRIM(last_name), ''), NULLIF(TRIM(maiden_name), '')) AS surname
+                FROM individuals
+            ) sub
+            WHERE surname IS NOT NULL AND surname <> ''
+            GROUP BY TRIM(surname)
+            ORDER BY count DESC, surname ASC
+        `);
+
+        const totalIndividualsRes = await pool.query('SELECT COUNT(*)::int AS total FROM individuals');
+        const totalIndividuals = totalIndividualsRes.rows[0]?.total ?? 0;
+
+        res.json({
+            trees: treesRows,
+            surnames: surnamesRes.rows,
+            total_trees: treesRows.length,
+            total_individuals: totalIndividuals
+        });
+    } catch (err) {
+        console.error('[GET /api/trees/summary]', err);
+        res.status(500).json({ error: 'שגיאה בטעינת סיכום האילנות', details: err.message });
     }
 });
 
@@ -368,6 +416,10 @@ app.post('/api/trees', async (req, res) => {
         if (row.tree_id === undefined && row.id !== undefined) {
             row.tree_id = row.id;
         }
+        row.people_count = 0;
+        row.records_count = 0;
+        row.count = 0;
+        row.total_people = 0;
         res.status(201).json(row);
     } catch (err) {
         console.error('[POST /api/trees]', err);
