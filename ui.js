@@ -441,7 +441,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         );
     });
 
-    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם (כל קבוצה מקבלת קו אחים משלה; בני דודים לא מחוברים יחד)
+    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם
     const groupsByParentKey = new Map();
     Object.entries(parentsByChild || {}).forEach(function (entry) {
         const childId = entry[0];
@@ -506,16 +506,15 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             childPositions.map(function (item) { return item.p.y; })
         );
 
-        const gapStart = maxParentBottom + 12;
+        const gapStart = maxParentBottom + 14;
         const gapEnd = Math.max(gapStart + 24, minChildTopY - 12);
         const bandKey = Math.round(maxParentBottom / 40) + '_' + Math.round(minChildTopY / 40);
         const laneIdx = groupIndexPerBand.get(bandKey) || 0;
         groupIndexPerBand.set(bandKey, laneIdx + 1);
 
         const usableHeight = Math.max(20, gapEnd - gapStart);
-        // קו האחים הכחול יושב תמיד בחלק התחתון הקרוב לילדים, וקו ההגעה מההורה מופרד בגובה כדי למנוע הצלבות מטעות
-        const siblingBusY = Math.round(gapStart + usableHeight * (0.65 + (laneIdx % 3) * 0.1));
-        const parentDropY = Math.round(gapStart + usableHeight * (0.25 + (laneIdx % 3) * 0.1));
+        // פס אחים כחול מיושר ונקי מעל ראשי הילדים, עם מרווח ברור בין קבוצות באותו מרווח
+        const siblingBusY = Math.round(gapEnd - Math.min(10, usableHeight * 0.25) - (laneIdx % 3) * 5);
 
         const childXs = childPositions.map(function (item) { return item.p.x + cardW / 2; });
         const siblingMinX = Math.min.apply(null, childXs);
@@ -523,24 +522,19 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const groupTargetX = (siblingMinX + siblingMaxX) / 2;
         const parentAndGroupNodes = childIds.concat(parentIds).join(',');
 
-        // א. ירידה מההורה/זוג אל גובה הגישה של הקבוצה הזו בלבד
+        // 1. ירידה מההורה/זוג אל פס האחים של הקבוצה
         elements.push(
-            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentY + '" x2="' + parentX + '" y2="' + parentDropY + '" stroke="#64748b" stroke-width="2.2" opacity="0.9"></line>'
+            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentY + '" x2="' + parentX + '" y2="' + siblingBusY + '" stroke="#64748b" stroke-width="2.1" opacity="0.88"></line>'
         );
 
-        // ב. גישה אופקית קצרה מ-parentX אל מרכז קבוצת הילדים של הקבוצה הזו (אם יש הזזה אופקית)
+        // 2. חיבור אופקי ישר אל מרכז קבוצת הילדים בגובה siblingBusY (אם ההורה לא בדיוק במרכז הקבוצה)
         if (Math.abs(parentX - groupTargetX) > 1) {
             elements.push(
-                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentDropY + '" x2="' + groupTargetX + '" y2="' + parentDropY + '" stroke="#64748b" stroke-width="2" opacity="0.88"></line>'
+                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + siblingBusY + '" x2="' + groupTargetX + '" y2="' + siblingBusY + '" stroke="#64748b" stroke-width="2" opacity="0.88"></line>'
             );
         }
 
-        // ג. ירידה מנקודת הגישה אל פס האחים של הקבוצה הזו
-        elements.push(
-            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + groupTargetX + '" y1="' + parentDropY + '" x2="' + groupTargetX + '" y2="' + siblingBusY + '" stroke="#64748b" stroke-width="2.2" opacity="0.9"></line>'
-        );
-
-        // ד. פס אחים כחול: מחבר אך ורק בין הילדים של קבוצת ההורים הזו (כשיש לפחות 2 אחים)
+        // 3. פס אחים כחול: מחבר רק בין הילדים המשותפים של אותה קבוצת הורים (כשיש לפחות 2 אחים)
         if (childPositions.length >= 2 && siblingMaxX > siblingMinX) {
             const siblingNodesAttr = childPositions.map(function (item) { return item.cid; }).join(',');
             elements.push(
@@ -548,13 +542,16 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             );
         }
 
-        // ה. קו אנכי לכל ילד מקבוצת ההורים הזו מפס האחים שלו אל הכרטיס שלו
+        // 4. קו ירידה כחול ונקודת חיבור לכל ילד שמשויך לקבוצת ההורים הזו
         childPositions.forEach(function (item) {
             const cx = item.p.x + cardW / 2;
             const cy = item.p.y;
             const nodePair = item.cid + ',' + parentIds.join(',');
             elements.push(
-                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodePair) + '" x1="' + cx + '" y1="' + siblingBusY + '" x2="' + cx + '" y2="' + cy + '" stroke="#2563eb" stroke-width="2.2" opacity="0.92"></line>'
+                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodePair) + '" x1="' + cx + '" y1="' + siblingBusY + '" x2="' + cx + '" y2="' + cy + '" stroke="#2563eb" stroke-width="2.2" opacity="0.95"></line>'
+            );
+            elements.push(
+                '<circle cx="' + cx + '" cy="' + siblingBusY + '" r="3" fill="#2563eb" opacity="0.95"></circle>'
             );
         });
     });
