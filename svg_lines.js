@@ -102,8 +102,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
 
         if (xEnd >= xStart) {
             const midX = (xStart + xEnd) / 2;
-            svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.4" opacity="0.95"' + dashAttr + ' />';
-            svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + yMid + '" r="4" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="2.2" />';
+            svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.2" opacity="0.92"' + dashAttr + ' />';
             unionLineMids.set(getUnionPairKey(id1, id2), {
                 x: midX,
                 y: yMid
@@ -113,8 +112,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             const c1x = leftCard.x + cardW / 2;
             const c2x = rightCard.x + cardW / 2;
             const midX = (c1x + c2x) / 2;
-            svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.4" opacity="0.95"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + arcY + ' L ' + c2x + ' ' + arcY + ' L ' + c2x + ' ' + rightCard.y + '" />';
-            svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + arcY + '" r="4" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="2.2" />';
+            svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.2" opacity="0.92"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + arcY + ' L ' + c2x + ' ' + arcY + ' L ' + c2x + ' ' + rightCard.y + '" />';
             unionLineMids.set(getUnionPairKey(id1, id2), {
                 x: midX,
                 y: arcY
@@ -172,7 +170,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             group.parentIds.map(function (id) { return pos[id].y + cardH; })
         );
         const minChildTopY = Math.min.apply(null, validChildren.map(function (c) { return c.topY; }));
-        const gapKey = Math.round(maxParentBottom / 180) + '_' + Math.round(minChildTopY / 180);
+        const gapKey = Math.round(maxParentBottom / 190) + '_' + Math.round(minChildTopY / 190);
 
         if (!groupsByGap.has(gapKey)) {
             groupsByGap.set(gapKey, []);
@@ -211,9 +209,9 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
                 originY = pos[pid].y + cardH;
             }
 
-            const gapTop = maxParentBottom + 14;
-            const gapBottom = minChildTopY - 14;
-            const gapSpan = Math.max(20, gapBottom - gapTop);
+            const gapTop = maxParentBottom + 16;
+            const gapBottom = minChildTopY - 16;
+            const gapSpan = Math.max(24, gapBottom - gapTop);
             const laneRatio = totalInGap > 1 ? (gIdx / (totalInGap - 1)) : 0.5;
             const busY = Math.round(gapTop + laneRatio * gapSpan);
 
@@ -223,16 +221,16 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             const allGroupIds = group.parentIds.concat(validChildren.map(function (c) { return c.id; }));
             const linkedNodes = escapeSvgAttr(allGroupIds.join(','));
 
-            svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.92" />';
+            svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2" opacity="0.9" />';
 
             if (maxSpanX > minSpanX) {
-                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + minSpanX + '" y1="' + busY + '" x2="' + maxSpanX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.92" />';
+                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + minSpanX + '" y1="' + busY + '" x2="' + maxSpanX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2" opacity="0.9" />';
             }
 
             validChildren.forEach(function (child) {
                 const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
-                svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.95" />';
-                svgLines += '<circle class="tree-edge" data-nodes="' + childNodes + '" cx="' + child.centerX + '" cy="' + child.topY + '" r="2.8" fill="#1d4ed8" opacity="0.95" />';
+                svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#2563eb" stroke-width="2" opacity="0.92" />';
+                svgLines += '<circle class="tree-edge" data-nodes="' + childNodes + '" cx="' + child.centerX + '" cy="' + child.topY + '" r="2.4" fill="#1d4ed8" opacity="0.92" />';
             });
         });
     });
@@ -323,10 +321,10 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     const cardW = 165;
     const cardH = 62;
-    const spouseGap = 36;
-    const siblingGap = 36;
-    const clusterGap = 64;
-    const rowHeight = 180;
+    const spouseGap = 40;
+    const siblingGap = 38;
+    const clusterGap = 68;
+    const rowHeight = 192;
     const topOffset = 24;
     const leftOffset = 28;
 
@@ -342,7 +340,6 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         return finalLeft;
     }
 
-    // ממקם יחידה (אדם + בני זוג באותו דור צמודים זה לזה) ואת צאצאיה תחתיה מבלי לפצל בני זוג
     function placeFamilyUnit(rootId, desiredCenterX) {
         if (!genById[rootId] || placed.has(rootId)) return;
         const g = genById[rootId];
