@@ -1,6 +1,7 @@
 window.focusedPersonId = window.focusedPersonId ?? null;
 let extraEmptyRows = 0;
 let searchAbortController = null;
+let canvasPanBound = false;
 
 function getFocusedPersonId() {
     return window.focusedPersonId ?? null;
@@ -360,6 +361,93 @@ function initRecordSearchUI() {
     });
 }
 
+function initCanvasPanning() {
+    const canvasEl = document.querySelector('.tree-canvas');
+    if (!canvasEl) return;
+
+    canvasEl.classList.add('pan-ready');
+    if (canvasPanBound) return;
+    canvasPanBound = true;
+
+    let isPointerDown = false;
+    let isDragging = false;
+    let startX = 0;
+    let startY = 0;
+    let startScrollLeft = 0;
+    let startScrollTop = 0;
+    let suppressNextCardClick = false;
+
+    canvasEl.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return;
+        if (e.target.closest('.node-card, button, input, select, textarea, .popup-menu')) {
+            return;
+        }
+
+        isPointerDown = true;
+        isDragging = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        startScrollLeft = canvasEl.scrollLeft;
+        startScrollTop = canvasEl.scrollTop;
+        suppressNextCardClick = false;
+
+        try {
+            canvasEl.setPointerCapture(e.pointerId);
+        } catch (_) {}
+    });
+
+    canvasEl.addEventListener('pointermove', function (e) {
+        if (!isPointerDown) return;
+
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (!isDragging && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+            isDragging = true;
+            suppressNextCardClick = true;
+            canvasEl.classList.add('pan-active');
+        }
+
+        if (isDragging) {
+            canvasEl.scrollLeft = startScrollLeft - dx;
+            canvasEl.scrollTop = startScrollTop - dy;
+            e.preventDefault();
+        }
+    });
+
+    function finishPan(e) {
+        if (!isPointerDown) return;
+        isPointerDown = false;
+        canvasEl.classList.remove('pan-active');
+
+        if (e && e.pointerId !== undefined) {
+            try {
+                if (canvasEl.hasPointerCapture(e.pointerId)) {
+                    canvasEl.releasePointerCapture(e.pointerId);
+                }
+            } catch (_) {}
+        }
+
+        if (isDragging) {
+            isDragging = false;
+            setTimeout(function () {
+                suppressNextCardClick = false;
+            }, 0);
+        }
+    }
+
+    canvasEl.addEventListener('pointerup', finishPan);
+    canvasEl.addEventListener('pointercancel', finishPan);
+
+    canvasEl.addEventListener('click', function (e) {
+        if (!suppressNextCardClick) return;
+        if (e.target.closest('.node-card')) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+}
+
 function computeExactGenerations(people, rels, unionsList) {
     const gen = {};
     const ids = (people || []).map(function (p) { return String(p.person_id ?? p.id).trim(); });
@@ -368,9 +456,9 @@ function computeExactGenerations(people, rels, unionsList) {
         const idStr = String(p.person_id ?? p.id).trim();
         const rawManual = Number(p.manual_gen);
         if (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(rawManual)) {
-            gen[idStr] = Math.max(0, Math.min(25, Math.floor(rawManual)));
+            gen[idStr] = Math.max(1, Math.min(25, Math.floor(rawManual)));
         } else {
-            gen[idStr] = 0;
+            gen[idStr] = 1;
         }
     });
 
@@ -395,8 +483,8 @@ function computeExactGenerations(people, rels, unionsList) {
             if (!hasChildManual && gen[cId] < gen[pId] + 1) {
                 gen[cId] = Math.min(25, gen[pId] + 1);
                 changed = true;
-            } else if (!hasParentManual && gen[cId] > 0 && gen[pId] > gen[cId] - 1) {
-                gen[pId] = Math.max(0, gen[cId] - 1);
+            } else if (!hasParentManual && gen[cId] > 1 && gen[pId] > gen[cId] - 1) {
+                gen[pId] = Math.max(1, gen[cId] - 1);
                 changed = true;
             }
         });
@@ -415,10 +503,10 @@ function computeExactGenerations(people, rels, unionsList) {
             const has2 = p2Manual !== null && p2Manual !== undefined && p2Manual !== '' && !Number.isNaN(Number(p2Manual));
 
             if (!has2 && gen[u2] !== gen[u1]) {
-                gen[u2] = gen[u1];
+                gen[u2] = Math.max(1, gen[u1]);
                 changed = true;
             } else if (!has1 && gen[u1] !== gen[u2]) {
-                gen[u1] = gen[u2];
+                gen[u1] = Math.max(1, gen[u2]);
                 changed = true;
             }
         });
@@ -426,13 +514,22 @@ function computeExactGenerations(people, rels, unionsList) {
         if (!changed) break;
     }
 
-    const minVal = Math.min(0, ...Object.values(gen));
-    if (minVal < 0) {
-        const shift = Math.abs(minVal);
+    const vals = Object.values(gen);
+    const minVal = vals.length > 0 ? Math.min(...vals) : 1;
+    if (minVal < 1) {
+        const shift = 1 - minVal;
         Object.keys(gen).forEach(function (k) {
-            gen[k] += shift;
+            gen[k] = Math.max(1, gen[k] + shift);
         });
     }
 
     return gen;
+}
+
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCanvasPanning);
+    } else {
+        setTimeout(initCanvasPanning, 0);
+    }
 }
