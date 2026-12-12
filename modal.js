@@ -13,13 +13,11 @@ function formatFullName(p) {
 
 async function deletePersonFromModal(personId) {
     if (isDeletingPerson) return;
-
     const pid = personId || modalTargetPersonId;
     if (!pid) return;
 
     const p = currentPeopleMap[pid];
     const displayName = p ? formatFullName(p) : ('רשומה #' + pid);
-
     const confirmed = window.confirm(
         'האם את בטוחה שברצונך למחוק את הרשומה "' + displayName + '"? פעולה זו אינה ניתנת לביטול.'
     );
@@ -48,13 +46,11 @@ async function deletePersonFromModal(personId) {
         if (window.activeSearchHighlightPersonId && String(window.activeSearchHighlightPersonId) === String(pid)) {
             window.activeSearchHighlightPersonId = null;
         }
-
         if (typeof editingPersonId !== 'undefined' && String(editingPersonId) === String(pid)) {
             if (typeof cancelEdit === 'function') {
                 cancelEdit();
             }
         }
-
         if (modalTargetPersonId === pid) {
             modalTargetPersonId = null;
         }
@@ -99,6 +95,7 @@ function showPersonDetails(personId) {
         let deathLabel = 'נפטר/ה';
         if (p.death_type === 'holocaust') deathLabel = 'נספה בשואה הי״ד';
         else if (p.death_type === 'idf') deathLabel = 'חלל צה״ל ז״ל';
+        else if (p.death_type === 'ww2_missing') deathLabel = 'יצא למלחמת העולם השנייה ולא חזר';
         lines.push('סטטוס: ' + deathLabel);
         if (p.death_date_approx) lines.push('פטירה: ' + p.death_date_approx);
         if (p.burial_place) lines.push('מקום קבורה: ' + p.burial_place);
@@ -123,7 +120,6 @@ function showPersonDetails(personId) {
         deleteBtn.style.marginRight = 'auto';
         actionsEl.insertBefore(deleteBtn, actionsEl.firstChild);
     }
-
     if (deleteBtn) {
         deleteBtn.disabled = isDeletingPerson;
         deleteBtn.onclick = function () {
@@ -196,10 +192,8 @@ function openDisconnectModal() {
         items.forEach(item => {
             const row = document.createElement('div');
             row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:8px; border-bottom:1px solid #e2e8f0; gap:10px;';
-
             const span = document.createElement('span');
             span.textContent = item.label;
-
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.textContent = 'נתק';
@@ -209,7 +203,6 @@ function openDisconnectModal() {
                 modal.style.display = 'none';
                 loadTreeData();
             };
-
             row.appendChild(span);
             row.appendChild(btn);
             listEl.appendChild(row);
