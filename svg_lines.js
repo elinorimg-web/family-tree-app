@@ -101,18 +101,22 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const xEnd = rightCard.x;
 
         if (xEnd >= xStart) {
+            const midX = (xStart + xEnd) / 2;
             svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.4" opacity="0.95"' + dashAttr + ' />';
+            svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + yMid + '" r="4.2" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="2.2" />';
             unionLineMids.set(getUnionPairKey(id1, id2), {
-                x: (xStart + xEnd) / 2,
+                x: midX,
                 y: yMid
             });
         } else {
             const arcY = Math.min(leftCard.y, rightCard.y) - 14;
             const c1x = leftCard.x + cardW / 2;
             const c2x = rightCard.x + cardW / 2;
+            const midX = (c1x + c2x) / 2;
             svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.4" opacity="0.95"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + arcY + ' L ' + c2x + ' ' + arcY + ' L ' + c2x + ' ' + rightCard.y + '" />';
+            svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + arcY + '" r="4.2" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="2.2" />';
             unionLineMids.set(getUnionPairKey(id1, id2), {
-                x: (c1x + c2x) / 2,
+                x: midX,
                 y: arcY
             });
         }
@@ -149,7 +153,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return ax - bx;
     });
 
-    // חיבור מדויק וברור לכל ילד מתוך קבוצת ההורים שלו בלי קו רוחב שעלול להיראות כשייך לאחרים
     groupsList.forEach(function (group, groupIdx) {
         const validChildren = group.childIds
             .map(function (cid) {
@@ -206,11 +209,9 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
                 ' L ' + child.centerX + ' ' + child.topY;
 
             svgLines += '<path class="tree-edge" data-nodes="' + childNodes + '" fill="none" stroke="#2563eb" stroke-width="2.2" opacity="0.92" d="' + d + '" />';
-            svgLines += '<circle cx="' + child.centerX + '" cy="' + child.topY + '" r="2.8" fill="#1d4ed8" opacity="0.95" />';
+            svgLines += '<circle class="tree-edge" data-nodes="' + childNodes + '" cx="' + child.centerX + '" cy="' + child.topY + '" r="2.8" fill="#1d4ed8" opacity="0.95" />';
         });
 
-        // נקודת מוצא ברורה אצל ההורים/זוג
-        svgLines += '<circle cx="' + originX + '" cy="' + originY + '" r="3.2" fill="#334155" opacity="0.95" />';
         void linkedNodes;
     });
 
