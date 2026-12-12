@@ -153,7 +153,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return ax - bx;
     });
 
-    // חלוקת גבהי אלבוו לפי מרווח הדורות כדי שקבוצות שונות לא יתערבבו
     const groupsByGap = new Map();
     groupsList.forEach(function (group) {
         const validChildren = group.childIds
@@ -173,7 +172,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             group.parentIds.map(function (id) { return pos[id].y + cardH; })
         );
         const minChildTopY = Math.min.apply(null, validChildren.map(function (c) { return c.topY; }));
-        const gapKey = Math.round(maxParentBottom / 170) + '_' + Math.round(minChildTopY / 170);
+        const gapKey = Math.round(maxParentBottom / 160) + '_' + Math.round(minChildTopY / 160);
 
         if (!groupsByGap.has(gapKey)) {
             groupsByGap.set(gapKey, []);
@@ -212,9 +211,9 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
                 originY = pos[pid].y + cardH;
             }
 
-            const gapTop = maxParentBottom + 14;
-            const gapBottom = minChildTopY - 14;
-            const gapSpan = Math.max(20, gapBottom - gapTop);
+            const gapTop = maxParentBottom + 12;
+            const gapBottom = minChildTopY - 12;
+            const gapSpan = Math.max(18, gapBottom - gapTop);
 
             validChildren.forEach(function (child, cIdx) {
                 const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
@@ -320,146 +319,143 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     const cardW = 165;
     const cardH = 62;
-    const colGap = 44;
-    const branchGap = 64;
-    const rowHeight = 178;
+    const colGap = 28;
+    const groupGap = 40;
+    const rowHeight = 166;
     const topOffset = 24;
     const leftOffset = 28;
     const stepX = cardW + colGap;
 
-    // חישוב רוחב כל תת-ענף כך שילדים ישבו ישירות מתחת להוריהם בלי להתפזר
-    const visiting = new Set();
-    const subtreeWidthCache = new Map();
-
-    function getUnitWidth(id) {
-        const partnersInSameGen = (spouseMap[id] || []).filter(function (sid) {
-            return genById[sid] === genById[id];
-        });
-        const unitCount = 1 + partnersInSameGen.length;
-        return unitCount * cardW + Math.max(0, unitCount - 1) * colGap;
-    }
-
-    function getSubtreeSpan(id) {
-        if (subtreeWidthCache.has(id)) return subtreeWidthCache.get(id);
-        if (visiting.has(id)) return getUnitWidth(id);
-        visiting.add(id);
-
-        const partnersInSameGen = (spouseMap[id] || []).filter(function (sid) {
-            return genById[sid] === genById[id];
-        });
-        const familyMembers = [id].concat(partnersInSameGen);
-
-        const childSet = new Set();
-        familyMembers.forEach(function (mid) {
-            (childrenByParent[mid] || []).forEach(function (cid) {
-                if (genById[cid] > genById[id]) {
-                    childSet.add(cid);
-                }
-            });
-        });
-
-        const children = Array.from(childSet);
-        const ownW = getUnitWidth(id);
-
-        if (children.length === 0) {
-            visiting.delete(id);
-            subtreeWidthCache.set(id, ownW);
-            return ownW;
-        }
-
-        let childrenTotalW = 0;
-        children.forEach(function (cid, idx) {
-            if (idx > 0) childrenTotalW += colGap;
-            childrenTotalW += getSubtreeSpan(cid);
-        });
-
-        const span = Math.max(ownW, childrenTotalW);
-        visiting.delete(id);
-        subtreeWidthCache.set(id, span);
-        return span;
-    }
-
     const pos = {};
     const orderedIds = [];
-    const nextXByGen = new Map();
+    const occupiedIntervalsByGen = new Map();
 
-    function allocX(g, preferredX, widthNeeded) {
-        const minAllowed = nextXByGen.get(g) ?? leftOffset;
-        const x = Math.max(minAllowed, preferredX !== undefined && preferredX !== null ? preferredX : minAllowed);
-        nextXByGen.set(g, x + widthNeeded + branchGap);
-        return x;
+    function getIntervals(g) {
+        if (!occupiedIntervalsByGen.has(g)) {
+            occupiedIntervalsByGen.set(g, []);
+        }
+        return occupiedIntervalsByGen.get(g);
     }
 
-    const placedGlobal = new Set();
+    function findClosestFreeX(g, desiredX, widthNeeded, gapAfter) {
+        const intervals = getIntervals(g).slice().sort(function (a, b) { return a.start - b.start; });
+        let candidateX = Math.max(leftOffset, desiredX);
 
-    function placeSubtree(id, targetCenterX) {
-        if (!genById[id] || placedGlobal.has(id)) return;
-        const g = genById[id];
+        for (let i = 0; i < intervals.length; i++) {
+            const iv = intervals[i];
+            const candEnd = candidateX + widthNeeded + gapAfter;
+            if (candEnd <= iv.start) {
+                break;
+            }
+            if (candidateX < iv.end + gapAfter) {
+                candidateX = iv.end + gapAfter;
+            }
+        }
+        return candidateX;
+    }
+
+    function markOccupied(g, x, widthNeeded, gapAfter) {
+        getIntervals(g).push({
+            start: x,
+            end: x + widthNeeded + gapAfter
+        });
+    }
+
+    function getAnchorXForPerson(id, g) {
+        const anchors = [];
+
+        (spouseMap[id] || []).forEach(function (sid) {
+            if (pos[sid] && pos[sid].gen === g) {
+                anchors.push(pos[sid].x + stepX);
+            }
+        });
+
+        (parentsByChild[id] || []).forEach(function (pid) {
+            if (pos[pid] && pos[pid].gen < g) {
+                anchors.push(pos[pid].x);
+            }
+        });
+
+        (childrenByParent[id] || []).forEach(function (cid) {
+            if (pos[cid] && pos[cid].gen > g) {
+                anchors.push(pos[cid].x);
+            }
+        });
+
+        if (anchors.length === 0) return null;
+        return anchors.reduce(function (acc, v) { return acc + v; }, 0) / anchors.length;
+    }
+
+    function placeUnit(idsToPlace, g, desiredStartX) {
         const rowIndex = g - minGen;
         const rowY = topOffset + rowIndex * rowHeight;
+        const validIds = idsToPlace.filter(function (id) { return !pos[id] && genById[id] === g; });
+        if (validIds.length === 0) return;
 
-        const partnersInSameGen = (spouseMap[id] || []).filter(function (sid) {
-            return !placedGlobal.has(sid) && genById[sid] === g;
-        });
-        const unitIds = [id].concat(partnersInSameGen);
-        const unitW = unitIds.length * cardW + Math.max(0, unitIds.length - 1) * colGap;
+        const unitW = validIds.length * cardW + Math.max(0, validIds.length - 1) * colGap;
+        const startX = findClosestFreeX(g, desiredStartX !== undefined && desiredStartX !== null ? desiredStartX : leftOffset, unitW, groupGap);
 
-        const desiredStartX = (targetCenterX !== undefined && targetCenterX !== null)
-            ? (targetCenterX - unitW / 2)
-            : (nextXByGen.get(g) ?? leftOffset);
-
-        const actualStartX = allocX(g, desiredStartX, unitW);
-
-        unitIds.forEach(function (uid, idx) {
-            if (placedGlobal.has(uid)) return;
-            placedGlobal.add(uid);
-            pos[uid] = {
-                x: actualStartX + idx * stepX,
-                y: rowY,
-                gen: g
-            };
-            orderedIds.push(uid);
+        validIds.forEach(function (id, idx) {
+            const x = startX + idx * stepX;
+            pos[id] = { x: x, y: rowY, gen: g };
+            orderedIds.push(id);
         });
 
-        const childSet = new Set();
-        unitIds.forEach(function (uid) {
-            (childrenByParent[uid] || []).forEach(function (cid) {
-                if (!placedGlobal.has(cid) && genById[cid] > g) {
-                    childSet.add(cid);
-                }
-            });
-        });
-
-        const children = Array.from(childSet).sort(function (a, b) {
-            return String(a).localeCompare(String(b), undefined, { numeric: true });
-        });
-
-        if (children.length > 0) {
-            const spans = children.map(function (cid) { return getSubtreeSpan(cid); });
-            const totalChildrenW = spans.reduce(function (s, w) { return s + w; }, 0) + Math.max(0, children.length - 1) * colGap;
-            const unitCenterX = actualStartX + unitW / 2;
-            let cursorX = unitCenterX - totalChildrenW / 2;
-
-            children.forEach(function (cid, i) {
-                const cSpan = spans[i];
-                const childCenterX = cursorX + cSpan / 2;
-                placeSubtree(cid, childCenterX);
-                cursorX += cSpan + colGap;
-            });
-        }
+        markOccupied(g, startX, unitW, groupGap);
     }
 
-    // מיקום שורשים או רשומות שעוד לא מוקמו לפי סדר הדורות
-    const allIdsSorted = Object.keys(genById).sort(function (a, b) {
+    const allIds = Object.keys(genById).sort(function (a, b) {
         if (genById[a] !== genById[b]) return genById[a] - genById[b];
         return String(a).localeCompare(String(b), undefined, { numeric: true });
     });
 
-    allIdsSorted.forEach(function (id) {
-        if (!placedGlobal.has(id)) {
-            placeSubtree(id);
-        }
+    // שלב 1: מיקום ראשי של כל אדם ובן/בת הזוג שלו באותו דור צמודים
+    allIds.forEach(function (id) {
+        if (pos[id]) return;
+        const g = genById[id];
+        const partnersSameGen = (spouseMap[id] || []).filter(function (sid) {
+            return !pos[sid] && genById[sid] === g;
+        });
+        const unit = [id].concat(partnersSameGen);
+        const anchorX = getAnchorXForPerson(id, g);
+        placeUnit(unit, g, anchorX);
     });
+
+    // שלב 2: קירוב נוסף לילדים והורים שטרם קיבלו עוגן קרוב
+    for (let pass = 0; pass < 3; pass++) {
+        let movedAny = false;
+        allIds.forEach(function (id) {
+            const g = genById[id];
+            const currentPt = pos[id];
+            if (!currentPt) return;
+
+            const parentXs = (parentsByChild[id] || [])
+                .filter(function (pid) { return pos[pid] && pos[pid].gen < g; })
+                .map(function (pid) { return pos[pid].x; });
+
+            if (parentXs.length > 0) {
+                const targetX = parentXs.reduce(function (s, v) { return s + v; }, 0) / parentXs.length;
+                if (Math.abs(targetX - currentPt.x) > stepX) {
+                    const rowIndex = g - minGen;
+                    const rowY = topOffset + rowIndex * rowHeight;
+                    const intervals = getIntervals(g).filter(function (iv) {
+                        return Math.abs(iv.start - currentPt.x) > 2;
+                    });
+                    occupiedIntervalsByGen.set(g, intervals);
+
+                    const newX = findClosestFreeX(g, targetX, cardW, groupGap);
+                    if (newX < currentPt.x) {
+                        pos[id] = { x: newX, y: rowY, gen: g };
+                        markOccupied(g, newX, cardW, groupGap);
+                        movedAny = true;
+                    } else {
+                        markOccupied(g, currentPt.x, cardW, groupGap);
+                    }
+                }
+            }
+        });
+        if (!movedAny) break;
+    }
 
     const totalRowsCount = maxGen - minGen + 1;
     let maxRight = leftOffset + cardW + 120;
