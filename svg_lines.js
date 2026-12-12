@@ -322,71 +322,62 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     const pos = {};
     const orderedIds = [];
-    let nextFreeSlotByGen = new Map();
-
-    function reserveSlot(g, preferredSlot) {
-        const used = nextFreeSlotByGen.get(g) || 0;
-        const slot = Math.max(used, preferredSlot !== undefined && preferredSlot !== null ? preferredSlot : 0);
-        nextFreeSlotByGen.set(g, slot + 1);
-        return slot;
-    }
-
-    function getParentAnchorSlot(id, g) {
-        const pIds = (parentsByChild[id] || []).filter(function (pid) {
-            return pos[pid] && pos[pid].gen < g;
-        });
-        if (pIds.length === 0) return null;
-        const slots = pIds.map(function (pid) {
-            return (pos[pid].x - leftOffset) / stepX;
-        });
-        const avgSlot = slots.reduce(function (acc, v) { return acc + v; }, 0) / slots.length;
-        return Math.max(0, Math.round(avgSlot));
-    }
 
     for (let g = minGen; g <= maxGen; g++) {
         const rowIndex = g - minGen;
+        const rowY = topOffset + rowIndex * rowHeight;
         const idsInGen = (genLevels.get(g) || []).slice().sort(function (a, b) {
-            const anchorA = getParentAnchorSlot(a, g);
-            const anchorB = getParentAnchorSlot(b, g);
-            if (anchorA !== null && anchorB !== null && anchorA !== anchorB) {
-                return anchorA - anchorB;
-            }
-            if (anchorA !== null && anchorB === null) return -1;
-            if (anchorA === null && anchorB !== null) return 1;
+            const pA = (parentsByChild[a] || []).filter(function (pid) { return pos[pid] && pos[pid].gen < g; });
+            const pB = (parentsByChild[b] || []).filter(function (pid) { return pos[pid] && pos[pid].gen < g; });
+            const anchorA = pA.length
+                ? pA.reduce(function (s, pid) { return s + pos[pid].x; }, 0) / pA.length
+                : Infinity;
+            const anchorB = pB.length
+                ? pB.reduce(function (s, pid) { return s + pos[pid].x; }, 0) / pB.length
+                : Infinity;
+            if (anchorA !== anchorB) return anchorA - anchorB;
             return String(a).localeCompare(String(b), undefined, { numeric: true });
         });
 
+        const rowSequence = [];
         const placedInGen = new Set();
 
-        function placePersonAndSpouses(id, preferredSlot) {
+        function insertPersonAt(id, insertIndex) {
             if (placedInGen.has(id) || !idsInGen.includes(id)) return;
-            const anchor = getParentAnchorSlot(id, g);
-            const startSlot = reserveSlot(g, preferredSlot !== undefined ? preferredSlot : anchor);
             placedInGen.add(id);
+            const idx = Math.max(0, Math.min(rowSequence.length, insertIndex));
+            rowSequence.splice(idx, 0, id);
 
-            const x = leftOffset + startSlot * stepX;
-            const y = topOffset + rowIndex * rowHeight;
-            pos[id] = { x: x, y: y, gen: g };
-            orderedIds.push(id);
-
+            let offset = 1;
             const partners = (spouseMap[id] || []).filter(function (sid) {
                 return !placedInGen.has(sid) && idsInGen.includes(sid);
             });
-
             partners.forEach(function (sid) {
-                const partnerSlot = reserveSlot(g, null);
                 placedInGen.add(sid);
-                const px = leftOffset + partnerSlot * stepX;
-                const py = topOffset + rowIndex * rowHeight;
-                pos[sid] = { x: px, y: py, gen: g };
-                orderedIds.push(sid);
+                rowSequence.splice(idx + offset, 0, sid);
+                offset += 1;
             });
         }
 
         idsInGen.forEach(function (id) {
-            if (!placedInGen.has(id)) {
-                placePersonAndSpouses(id);
+            if (placedInGen.has(id)) return;
+            const pIds = (parentsByChild[id] || []).filter(function (pid) { return pos[pid] && pos[pid].gen < g; });
+            let desiredIdx = rowSequence.length;
+            if (pIds.length > 0) {
+                const avgParentX = pIds.reduce(function (s, pid) { return s + pos[pid].x; }, 0) / pIds.length;
+                const approxSlot = Math.max(0, Math.round((avgParentX - leftOffset) / stepX));
+                desiredIdx = Math.min(rowSequence.length, approxSlot);
             }
+            insertPersonAt(id, desiredIdx);
+        });
+
+        rowSequence.forEach(function (id, slotIdx) {
+            pos[id] = {
+                x: leftOffset + slotIdx * stepX,
+                y: rowY,
+                gen: g
+            };
+            orderedIds.push(id);
         });
     }
 
