@@ -73,16 +73,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
     });
 
     const laneCountPerGap = new Map();
-    const laneTotalsPerGap = new Map();
-
-    groupsList.forEach(group => {
-        const validChildren = group.childIds.filter(cid => pos[cid]);
-        if (validChildren.length === 0) return;
-        const maxParentBottom = Math.max(...group.parentIds.map(id => pos[id].y + cardH));
-        const minChildTopY = Math.min(...validChildren.map(cid => pos[cid].y));
-        const gapKey = Math.round(maxParentBottom) + '_' + Math.round(minChildTopY);
-        laneTotalsPerGap.set(gapKey, (laneTotalsPerGap.get(gapKey) || 0) + 1);
-    });
 
     groupsList.forEach(group => {
         const validChildren = group.childIds
@@ -119,10 +109,9 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const gapKey = Math.round(maxParentBottom) + '_' + Math.round(minChildTopY);
         const laneIndex = laneCountPerGap.get(gapKey) || 0;
         laneCountPerGap.set(gapKey, laneIndex + 1);
-        const totalLanes = laneTotalsPerGap.get(gapKey) || 1;
 
-        const laneStep = gapSpan / (totalLanes + 1);
-        const busY = Math.min(gapBottom, Math.max(gapTop, gapTop + ((laneIndex + 1) * laneStep)));
+        const laneStep = Math.min(12, gapSpan / 5);
+        const busY = Math.min(gapBottom, gapTop + ((laneIndex % 4) * laneStep));
 
         const childXs = validChildren.map(c => c.centerX);
         const siblingMinX = Math.min(...childXs);
@@ -162,3 +151,4 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
 
     return '<svg xmlns="http://www.w3.org/2000/svg" class="tree-svg" width="' + maxW + '" height="' + totalH + '" viewBox="0 0 ' + maxW + ' ' + totalH + '" style="position:absolute; top:0; left:0; z-index:1; pointer-events:none; overflow:visible;">' + svgLines + '</svg>';
 }
+
