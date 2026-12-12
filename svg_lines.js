@@ -107,7 +107,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
                 y: yMid
             });
         } else {
-            const arcY = Math.min(leftCard.y, rightCard.y) - 12;
+            const arcY = Math.min(leftCard.y, rightCard.y) - 14;
             const c1x = leftCard.x + cardW / 2;
             const c2x = rightCard.x + cardW / 2;
             svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.4" opacity="0.95"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + arcY + ' L ' + c2x + ' ' + arcY + ' L ' + c2x + ' ' + rightCard.y + '" />';
@@ -149,8 +149,8 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return ax - bx;
     });
 
-    const laneCountPerGap = new Map();
-
+    // חלוקת הקבוצות לפי מרווח דורות משוער כדי לתת גובה נפרד לכל קבוצה במרווח
+    const groupsByBand = new Map();
     groupsList.forEach(function (group) {
         const validChildren = group.childIds
             .map(function (cid) {
@@ -168,61 +168,76 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             null,
             group.parentIds.map(function (id) { return pos[id].y + cardH; })
         );
-
-        let originX;
-        let originY;
-        if (group.parentIds.length >= 2) {
-            const pairMid = unionLineMids.get(getUnionPairKey(group.parentIds[0], group.parentIds[1]));
-            if (pairMid) {
-                originX = pairMid.x;
-                originY = pairMid.y;
-            } else {
-                const xs = group.parentIds.map(function (id) { return pos[id].x + cardW / 2; });
-                originX = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
-                originY = maxParentBottom;
-            }
-        } else {
-            const pid = group.parentIds[0];
-            originX = pos[pid].x + cardW / 2;
-            originY = pos[pid].y + cardH;
-        }
-
         const minChildTopY = Math.min.apply(null, validChildren.map(function (c) { return c.topY; }));
-        const gapTop = maxParentBottom + 14;
-        const gapBottom = minChildTopY - 14;
-        const gapSpan = Math.max(18, gapBottom - gapTop);
-        const gapKey = Math.round(maxParentBottom / 45) + '_' + Math.round(minChildTopY / 45);
-        const laneIndex = laneCountPerGap.get(gapKey) || 0;
-        laneCountPerGap.set(gapKey, laneIndex + 1);
+        const bandKey = Math.round(maxParentBottom / 160) + '_' + Math.round(minChildTopY / 160);
 
-        const laneStep = Math.min(14, gapSpan / 5);
-        const busY = Math.min(gapBottom, gapTop + ((laneIndex % 4) * laneStep));
-
-        const childXs = validChildren.map(function (c) { return c.centerX; });
-        const siblingMinX = Math.min.apply(null, childXs);
-        const siblingMaxX = Math.max.apply(null, childXs);
-        const allGroupIds = group.parentIds.concat(validChildren.map(function (c) { return c.id; }));
-        const linkedNodes = escapeSvgAttr(allGroupIds.join(','));
-
-        svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" opacity="0.92" />';
-
-        if (validChildren.length >= 2 && siblingMaxX > siblingMinX) {
-            const siblingNodes = escapeSvgAttr(validChildren.map(function (c) { return c.id; }).join(','));
-            svgLines += '<line class="tree-edge" data-nodes="' + siblingNodes + '" x1="' + siblingMinX + '" y1="' + busY + '" x2="' + siblingMaxX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.5" opacity="0.96" />';
+        if (!groupsByBand.has(bandKey)) {
+            groupsByBand.set(bandKey, []);
         }
+        groupsByBand.get(bandKey).push({
+            group: group,
+            validChildren: validChildren,
+            maxParentBottom: maxParentBottom,
+            minChildTopY: minChildTopY
+        });
+    });
 
-        if (originX < siblingMinX) {
-            svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + busY + '" x2="' + siblingMinX + '" y2="' + busY + '" stroke="#475569" stroke-width="2" opacity="0.92" />';
-        } else if (originX > siblingMaxX) {
-            svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + siblingMaxX + '" y1="' + busY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2" opacity="0.92" />';
-        }
+    groupsByBand.forEach(function (bandItems) {
+        const countInBand = bandItems.length;
+        bandItems.forEach(function (item, idxInBand) {
+            const group = item.group;
+            const validChildren = item.validChildren;
+            const maxParentBottom = item.maxParentBottom;
+            const minChildTopY = item.minChildTopY;
 
-        validChildren.forEach(function (child) {
-            const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
-            svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.95" />';
-            if (validChildren.length >= 2) {
-                svgLines += '<circle cx="' + child.centerX + '" cy="' + busY + '" r="3" fill="#2563eb" opacity="0.95" />';
+            let originX;
+            let originY;
+            if (group.parentIds.length >= 2) {
+                const pairMid = unionLineMids.get(getUnionPairKey(group.parentIds[0], group.parentIds[1]));
+                if (pairMid) {
+                    originX = pairMid.x;
+                    originY = pairMid.y;
+                } else {
+                    const xs = group.parentIds.map(function (id) { return pos[id].x + cardW / 2; });
+                    originX = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
+                    originY = maxParentBottom;
+                }
+            } else {
+                const pid = group.parentIds[0];
+                originX = pos[pid].x + cardW / 2;
+                originY = pos[pid].y + cardH;
             }
+
+            const gapTop = maxParentBottom + 14;
+            const gapBottom = minChildTopY - 14;
+            const usableSpan = Math.max(16, gapBottom - gapTop);
+            const ratio = countInBand > 1 ? (idxInBand / (countInBand - 1)) : 0.5;
+            const busY = Math.round(gapTop + ratio * usableSpan);
+
+            const childXs = validChildren.map(function (c) { return c.centerX; });
+            const siblingMinX = Math.min.apply(null, childXs);
+            const siblingMaxX = Math.max.apply(null, childXs);
+            const allGroupIds = group.parentIds.concat(validChildren.map(function (c) { return c.id; }));
+            const linkedNodes = escapeSvgAttr(allGroupIds.join(','));
+
+            // קו אנכי יחיד מההורה/זוג אל פס החיבור של המשפחה הזו
+            svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" opacity="0.92" />';
+
+            // חיבור אופקי של הקבוצה הזו (מה-originX ועד טווח הילדים של הקבוצה הזו בלבד)
+            const minSpanX = Math.min(originX, siblingMinX);
+            const maxSpanX = Math.max(originX, siblingMaxX);
+            if (maxSpanX > minSpanX) {
+                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + minSpanX + '" y1="' + busY + '" x2="' + maxSpanX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.4" opacity="0.95" />';
+            }
+
+            // קו אנכי לכל ילד מקבוצת ההורים הזו בלבד
+            validChildren.forEach(function (child) {
+                const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
+                svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.95" />';
+                if (validChildren.length >= 2) {
+                    svgLines += '<circle cx="' + child.centerX + '" cy="' + busY + '" r="3" fill="#2563eb" opacity="0.95" />';
+                }
+            });
         });
     });
 
@@ -315,7 +330,8 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     const cardW = 165;
     const cardH = 62;
     const colGap = 44;
-    const rowHeight = 162;
+    const familyExtraGap = 34;
+    const rowHeight = 168;
     const topOffset = 24;
     const leftOffset = 28;
     const stepX = cardW + colGap;
@@ -371,9 +387,18 @@ function drawExactTree(peopleMap, relationships, unionsList) {
             insertPersonAt(id, desiredIdx);
         });
 
+        let currentX = leftOffset;
         rowSequence.forEach(function (id, slotIdx) {
+            if (slotIdx > 0) {
+                const prevId = rowSequence[slotIdx - 1];
+                const areSpouses = (spouseMap[prevId] || []).includes(id);
+                const prevParents = (parentsByChild[prevId] || []).sort().join(',');
+                const currParents = (parentsByChild[id] || []).sort().join(',');
+                const sameFamilyUnit = areSpouses || (prevParents && prevParents === currParents);
+                currentX += sameFamilyUnit ? stepX : (stepX + familyExtraGap);
+            }
             pos[id] = {
-                x: leftOffset + slotIdx * stepX,
+                x: currentX,
                 y: rowY,
                 gen: g
             };
