@@ -353,10 +353,10 @@ function initRecordSearchUI() {
 
 function computeExactGenerations(people, rels, unionsList) {
     const gen = {};
-    const ids = (people || []).map(function (p) { return String(p.person_id); });
+    const ids = (people || []).map(function (p) { return String(p.person_id ?? p.id).trim(); });
 
     (people || []).forEach(function (p) {
-        const idStr = String(p.person_id);
+        const idStr = String(p.person_id ?? p.id).trim();
         const rawManual = Number(p.manual_gen);
         if (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(rawManual)) {
             gen[idStr] = Math.max(0, Math.min(25, Math.floor(rawManual)));
@@ -370,12 +370,12 @@ function computeExactGenerations(people, rels, unionsList) {
         let changed = false;
 
         (rels || []).forEach(function (r) {
-            const pId = String(r.parent_id);
-            const cId = String(r.child_id);
+            const pId = String(r.parent_id ?? '').trim();
+            const cId = String(r.child_id ?? '').trim();
             if (!gen.hasOwnProperty(pId) || !gen.hasOwnProperty(cId)) return;
 
-            const parentObj = (people || []).find(function (p) { return String(p.person_id) === pId; });
-            const childObj = (people || []).find(function (p) { return String(p.person_id) === cId; });
+            const parentObj = (people || []).find(function (p) { return String(p.person_id ?? p.id).trim() === pId; });
+            const childObj = (people || []).find(function (p) { return String(p.person_id ?? p.id).trim() === cId; });
             const parentManual = parentObj ? parentObj.manual_gen : null;
             const childManual = childObj ? childObj.manual_gen : null;
 
@@ -392,12 +392,12 @@ function computeExactGenerations(people, rels, unionsList) {
         });
 
         (unionsList || []).forEach(function (u) {
-            const u1 = String(u.partner_1_id);
-            const u2 = String(u.partner_2_id);
+            const u1 = String(u.partner_1_id ?? '').trim();
+            const u2 = String(u.partner_2_id ?? '').trim();
             if (!gen.hasOwnProperty(u1) || !gen.hasOwnProperty(u2)) return;
 
-            const p1Obj = (people || []).find(function (p) { return String(p.person_id) === u1; });
-            const p2Obj = (people || []).find(function (p) { return String(p.person_id) === u2; });
+            const p1Obj = (people || []).find(function (p) { return String(p.person_id ?? p.id).trim() === u1; });
+            const p2Obj = (people || []).find(function (p) { return String(p.person_id ?? p.id).trim() === u2; });
             const p1Manual = p1Obj ? p1Obj.manual_gen : null;
             const p2Manual = p2Obj ? p2Obj.manual_gen : null;
             const has1 = p1Manual !== null && p1Manual !== undefined && p1Manual !== '' && !Number.isNaN(Number(p1Manual));
@@ -425,139 +425,3 @@ function computeExactGenerations(people, rels, unionsList) {
 
     return gen;
 }
-
-function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChild) {
-    const elements = [];
-
-    // 1. קווי זוגיות (נישואין = קו מלא, גירושין = קו מקווקו אדום)
-    (unionsList || []).forEach(function (u) {
-        const p1 = pos[String(u.partner_1_id)];
-        const p2 = pos[String(u.partner_2_id)];
-        if (!p1 || !p2) return;
-
-        const left = p1.x < p2.x ? p1 : p2;
-        const right = p1.x < p2.x ? p2 : p1;
-        const x1 = left.x + cardW;
-        const x2 = right.x;
-        const y = left.y + cardH / 2;
-        const isDivorced = u.union_status === 'divorced';
-        const dashAttr = isDivorced ? ' stroke-dasharray="6,4"' : '';
-        const strokeColor = isDivorced ? '#dc2626' : '#334155';
-        const nodesAttr = String(u.partner_1_id) + ',' + String(u.partner_2_id);
-
-        elements.push(
-            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodesAttr) + '" x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" stroke="' + strokeColor + '" stroke-width="2.4" opacity="0.92"' + dashAttr + '></line>'
-        );
-    });
-
-    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם
-    const groupsByParentKey = new Map();
-    Object.entries(parentsByChild || {}).forEach(function (entry) {
-        const childId = entry[0];
-        const pIds = entry[1];
-        const cPos = pos[String(childId)];
-        if (!cPos || !pIds || pIds.length === 0) return;
-        const validParents = pIds
-            .map(function (pid) { return String(pid); })
-            .filter(function (pid) { return Boolean(pos[pid]); });
-        if (validParents.length === 0) return;
-
-        const sortedKey = validParents.slice().sort().join('|');
-        if (!groupsByParentKey.has(sortedKey)) {
-            groupsByParentKey.set(sortedKey, {
-                parentIds: validParents,
-                childIds: []
-            });
-        }
-        groupsByParentKey.get(sortedKey).childIds.push(String(childId));
-    });
-
-    const sortedGroups = Array.from(groupsByParentKey.values()).sort(function (a, b) {
-        const aChildXs = a.childIds.filter(function (id) { return Boolean(pos[id]); }).map(function (id) { return pos[id].x; });
-        const bChildXs = b.childIds.filter(function (id) { return Boolean(pos[id]); }).map(function (id) { return pos[id].x; });
-        const aMin = aChildXs.length ? Math.min.apply(null, aChildXs) : 0;
-        const bMin = bChildXs.length ? Math.min.apply(null, bChildXs) : 0;
-        return aMin - bMin;
-    });
-
-    const groupIndexPerBand = new Map();
-
-    sortedGroups.forEach(function (group) {
-        const parentIds = group.parentIds;
-        const childIds = Array.from(new Set(group.childIds));
-        const parentPositions = parentIds.map(function (pid) { return pos[pid]; }).filter(Boolean);
-        const childPositions = childIds
-            .map(function (cid) { return { cid: cid, p: pos[cid] }; })
-            .filter(function (item) { return Boolean(item.p); })
-            .sort(function (a, b) { return a.p.x - b.p.x; });
-
-        if (parentPositions.length === 0 || childPositions.length === 0) return;
-
-        const maxParentBottom = Math.max.apply(
-            null,
-            parentPositions.map(function (p) { return p.y + cardH; })
-        );
-        const minChildTopY = Math.min.apply(
-            null,
-            childPositions.map(function (item) { return item.p.y; })
-        );
-
-        let parentX;
-        let parentY;
-        if (parentPositions.length >= 2) {
-            const pA = parentPositions[0];
-            const pB = parentPositions[1];
-            parentX = (pA.x + pB.x + cardW) / 2;
-            parentY = maxParentBottom;
-        } else {
-            const single = parentPositions[0];
-            parentX = single.x + cardW / 2;
-            parentY = single.y + cardH;
-        }
-
-        const gapStart = maxParentBottom + 16;
-        const gapEnd = Math.max(gapStart + 26, minChildTopY - 14);
-        const bandKey = Math.round(maxParentBottom / 50) + '_' + Math.round(minChildTopY / 50);
-        const laneIdx = groupIndexPerBand.get(bandKey) || 0;
-        groupIndexPerBand.set(bandKey, laneIdx + 1);
-
-        const siblingBusY = Math.round(gapEnd - 8 - (laneIdx % 3) * 5);
-
-        const childXs = childPositions.map(function (item) { return item.p.x + cardW / 2; });
-        const siblingMinX = Math.min.apply(null, childXs);
-        const siblingMaxX = Math.max.apply(null, childXs);
-        const groupTargetX = (siblingMinX + siblingMaxX) / 2;
-        const parentAndGroupNodes = childIds.concat(parentIds).join(',');
-
-        elements.push(
-            '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + parentY + '" x2="' + parentX + '" y2="' + siblingBusY + '" stroke="#94a3b8" stroke-width="1.8" opacity="0.72"></line>'
-        );
-
-        if (Math.abs(parentX - groupTargetX) > 1) {
-            elements.push(
-                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(parentAndGroupNodes) + '" x1="' + parentX + '" y1="' + siblingBusY + '" x2="' + groupTargetX + '" y2="' + siblingBusY + '" stroke="#94a3b8" stroke-width="1.8" opacity="0.72"></line>'
-            );
-        }
-
-        if (childPositions.length >= 2 && siblingMaxX > siblingMinX) {
-            const siblingNodesAttr = childPositions.map(function (item) { return item.cid; }).join(',');
-            elements.push(
-                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(siblingNodesAttr) + '" x1="' + siblingMinX + '" y1="' + siblingBusY + '" x2="' + siblingMaxX + '" y2="' + siblingBusY + '" stroke="#2563eb" stroke-width="2.6" opacity="0.96"></line>'
-            );
-        }
-
-        childPositions.forEach(function (item) {
-            const cx = item.p.x + cardW / 2;
-            const cy = item.p.y;
-            const nodePair = item.cid + ',' + parentIds.join(',');
-            elements.push(
-                '<line class="tree-edge" data-nodes="' + escapeSearchHtml(nodePair) + '" x1="' + cx + '" y1="' + siblingBusY + '" x2="' + cx + '" y2="' + cy + '" stroke="#2563eb" stroke-width="2.2" opacity="0.95"></line>'
-            );
-            elements.push(
-                '<circle cx="' + cx + '" cy="' + siblingBusY + '" r="3" fill="#2563eb" opacity="0.95"></circle>'
-            );
-        });
-    });
-
-    return '<svg width="' + maxW + '" height="' + totalH + '" viewBox="0 0 ' + maxW + ' ' + totalH + '" style="
-
