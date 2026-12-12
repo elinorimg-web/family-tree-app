@@ -223,15 +223,12 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             const allGroupIds = group.parentIds.concat(validChildren.map(function (c) { return c.id; }));
             const linkedNodes = escapeSvgAttr(allGroupIds.join(','));
 
-            // קו אנכי יחיד מההורה/זוג אל פס הרוחב של קבוצת הילדים הזו
             svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.92" />';
 
-            // קו רוחב משותף לאחים של הקבוצה הזו בלבד
             if (maxSpanX > minSpanX) {
                 svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + minSpanX + '" y1="' + busY + '" x2="' + maxSpanX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.92" />';
             }
 
-            // קו אנכי לכל ילד מקבוצת ההורים הזו
             validChildren.forEach(function (child) {
                 const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
                 svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.95" />';
@@ -336,56 +333,6 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     const pos = {};
     const orderedIds = [];
     const placed = new Set();
-
-    // חישוב רוחב כל תת-עץ כדי למקם ילדים במרכז ההורים/זוג שלהם
-    const spanCache = new Map();
-    const visiting = new Set();
-
-    function getCoupleOrPersonWidth(id, g) {
-        const partners = (spouseMap[id] || []).filter(function (sid) {
-            return genById[sid] === g;
-        });
-        const count = 1 + partners.length;
-        return count * cardW + Math.max(0, count - 1) * spouseGap;
-    }
-
-    function getSubtreeWidth(id) {
-        if (spanCache.has(id)) return spanCache.get(id);
-        if (visiting.has(id)) return getCoupleOrPersonWidth(id, genById[id]);
-        visiting.add(id);
-
-        const g = genById[id];
-        const ownW = getCoupleOrPersonWidth(id, g);
-        const partners = (spouseMap[id] || []).filter(function (sid) { return genById[sid] === g; });
-        const unitMembers = [id].concat(partners);
-
-        const childSet = new Set();
-        unitMembers.forEach(function (mid) {
-            (childrenByParent[mid] || []).forEach(function (cid) {
-                if (genById[cid] > g) childSet.add(cid);
-            });
-        });
-
-        const children = Array.from(childSet);
-        if (children.length === 0) {
-            visiting.delete(id);
-            spanCache.set(id, ownW);
-            return ownW;
-        }
-
-        let childrenW = 0;
-        children.forEach(function (cid, i) {
-            if (i > 0) childrenW += siblingGap;
-            childrenW += getSubtreeWidth(cid);
-        });
-
-        const total = Math.max(ownW, childrenW);
-        visiting.delete(id);
-        spanCache.set(id, total);
-        return total;
-    }
-
-    // מעקב אחר הקצה הימני ביותר שכבר הוצב בכל שורת דור כדי למנוע חפיפות לחלוטין
     const rightCursorByGen = new Map();
 
     function allocateNonOverlappingX(g, desiredLeft, width) {
@@ -395,6 +342,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         return finalLeft;
     }
 
+    // ממקם יחידה (אדם + בני זוג באותו דור צמודים זה לזה) ואת צאצאיה תחתיה מבלי לפצל בני זוג
     function placeFamilyUnit(rootId, desiredCenterX) {
         if (!genById[rootId] || placed.has(rootId)) return;
         const g = genById[rootId];
@@ -423,7 +371,6 @@ function drawExactTree(peopleMap, relationships, unionsList) {
             orderedIds.push(uid);
         });
 
-        // קיבוץ ילדים של היחידה לפי ההורים שלהם
         const childSet = new Set();
         unitIds.forEach(function (uid) {
             (childrenByParent[uid] || []).forEach(function (cid) {
@@ -438,21 +385,19 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         });
 
         if (children.length > 0) {
-            const childSpans = children.map(function (cid) { return getSubtreeWidth(cid); });
-            const totalChildrenW = childSpans.reduce(function (s, w) { return s + w; }, 0) + Math.max(0, children.length - 1) * siblingGap;
+            const childWidth = cardW;
+            const totalChildrenW = children.length * childWidth + Math.max(0, children.length - 1) * siblingGap;
             const unitCenterX = startX + unitW / 2;
             let cursorX = unitCenterX - totalChildrenW / 2;
 
-            children.forEach(function (cid, i) {
-                const cSpan = childSpans[i];
-                const childCenterX = cursorX + cSpan / 2;
+            children.forEach(function (cid) {
+                const childCenterX = cursorX + childWidth / 2;
                 placeFamilyUnit(cid, childCenterX);
-                cursorX += cSpan + siblingGap;
+                cursorX += childWidth + siblingGap;
             });
         }
     }
 
-    // מעבר ראשון: שורשים או אנשים שאין להם הורים שכבר הוצבו
     const sortedAll = Object.keys(genById).sort(function (a, b) {
         if (genById[a] !== genById[b]) return genById[a] - genById[b];
         return String(a).localeCompare(String(b), undefined, { numeric: true });
@@ -466,7 +411,6 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         }
     });
 
-    // מעבר שני: רשומות שנותרו (למשל מעגלים או הורים בדור מאוחר יותר)
     sortedAll.forEach(function (id) {
         if (!placed.has(id)) {
             placeFamilyUnit(id);
