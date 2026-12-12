@@ -166,6 +166,7 @@
                             <option value="regular">פטירה רגילה (מסגרת שחורה)</option>
                             <option value="holocaust">נספה בשואה הי״ד (מסגרת שחורה + צהובה)</option>
                             <option value="idf">חלל צה״ל ז״ל (מסגרת שחורה + כחולה)</option>
+                            <option value="ww2_missing">יצא למלחמת העולם השנייה ולא חזר</option>
                         </select><br>
                         <input type="text" id="deathApprox" placeholder="שנת/תאריך פטירה (אופציונלי)" style="width:92%"><br>
                         <input type="text" id="burialPlace" placeholder="מקום קבורה (אופציונלי)" style="width:92%"><br>
@@ -234,9 +235,9 @@
     <div class="ctx-item" onclick="startRelativeAdd('father')">👨 הוסף/חבר אבא</div>
     <div class="ctx-item" onclick="startRelativeAdd('mother')">👩 הוספת/חבר אמא</div>
     <div class="ctx-item" onclick="startRelativeAdd('brother')">👦 הוסף/חבר אח</div>
-    <div class="ctx-item" onclick="startRelativeAdd('sister')">👧 הוסף/חבר אחות</div>
+    <div class="ctx-item" onclick="startRelativeAdd('sister')">👧 הוספת/חבר אחות</div>
     <div class="ctx-item" onclick="startRelativeAdd('son')">👶 הוסף/חבר בן</div>
-    <div class="ctx-item" onclick="startRelativeAdd('daughter')">👧 הוסף/חבר בת</div>
+    <div class="ctx-item" onclick="startRelativeAdd('daughter')">👧 הוספת/חבר בת</div>
     <div class="ctx-item" onclick="startRelativeAdd('child')">👶 הוסף/חבר צאצא (מין לא ידוע)</div>
     <div class="ctx-item" style="color:#dc2626; background:#fef2f2;" onclick="openDisconnectModal()">✂️ נתק קשרים (זוגיות / הורים)</div>
 </div>
@@ -294,5 +295,3 @@
 <script src="relation-search.js"></script>
 </body>
 </html>
-
-
