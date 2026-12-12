@@ -149,9 +149,8 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return ax - bx;
     });
 
-    // חלוקת הקבוצות לפי מרווח דורות משוער כדי לתת גובה נפרד לכל קבוצה במרווח
-    const groupsByBand = new Map();
-    groupsList.forEach(function (group) {
+    // חיבור מדויק וברור לכל ילד מתוך קבוצת ההורים שלו בלי קו רוחב שעלול להיראות כשייך לאחרים
+    groupsList.forEach(function (group, groupIdx) {
         const validChildren = group.childIds
             .map(function (cid) {
                 return {
@@ -168,77 +167,51 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             null,
             group.parentIds.map(function (id) { return pos[id].y + cardH; })
         );
-        const minChildTopY = Math.min.apply(null, validChildren.map(function (c) { return c.topY; }));
-        const bandKey = Math.round(maxParentBottom / 160) + '_' + Math.round(minChildTopY / 160);
 
-        if (!groupsByBand.has(bandKey)) {
-            groupsByBand.set(bandKey, []);
-        }
-        groupsByBand.get(bandKey).push({
-            group: group,
-            validChildren: validChildren,
-            maxParentBottom: maxParentBottom,
-            minChildTopY: minChildTopY
-        });
-    });
-
-    groupsByBand.forEach(function (bandItems) {
-        const countInBand = bandItems.length;
-        bandItems.forEach(function (item, idxInBand) {
-            const group = item.group;
-            const validChildren = item.validChildren;
-            const maxParentBottom = item.maxParentBottom;
-            const minChildTopY = item.minChildTopY;
-
-            let originX;
-            let originY;
-            if (group.parentIds.length >= 2) {
-                const pairMid = unionLineMids.get(getUnionPairKey(group.parentIds[0], group.parentIds[1]));
-                if (pairMid) {
-                    originX = pairMid.x;
-                    originY = pairMid.y;
-                } else {
-                    const xs = group.parentIds.map(function (id) { return pos[id].x + cardW / 2; });
-                    originX = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
-                    originY = maxParentBottom;
-                }
+        let originX;
+        let originY;
+        if (group.parentIds.length >= 2) {
+            const pairMid = unionLineMids.get(getUnionPairKey(group.parentIds[0], group.parentIds[1]));
+            if (pairMid) {
+                originX = pairMid.x;
+                originY = pairMid.y;
             } else {
-                const pid = group.parentIds[0];
-                originX = pos[pid].x + cardW / 2;
-                originY = pos[pid].y + cardH;
+                const xs = group.parentIds.map(function (id) { return pos[id].x + cardW / 2; });
+                originX = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
+                originY = maxParentBottom;
             }
+        } else {
+            const pid = group.parentIds[0];
+            originX = pos[pid].x + cardW / 2;
+            originY = pos[pid].y + cardH;
+        }
 
-            const gapTop = maxParentBottom + 14;
-            const gapBottom = minChildTopY - 14;
-            const usableSpan = Math.max(16, gapBottom - gapTop);
-            const ratio = countInBand > 1 ? (idxInBand / (countInBand - 1)) : 0.5;
-            const busY = Math.round(gapTop + ratio * usableSpan);
+        const minChildTopY = Math.min.apply(null, validChildren.map(function (c) { return c.topY; }));
+        const gapTop = maxParentBottom + 14;
+        const gapBottom = minChildTopY - 14;
+        const gapSpan = Math.max(18, gapBottom - gapTop);
+        const allGroupIds = group.parentIds.concat(validChildren.map(function (c) { return c.id; }));
+        const linkedNodes = escapeSvgAttr(allGroupIds.join(','));
 
-            const childXs = validChildren.map(function (c) { return c.centerX; });
-            const siblingMinX = Math.min.apply(null, childXs);
-            const siblingMaxX = Math.max.apply(null, childXs);
-            const allGroupIds = group.parentIds.concat(validChildren.map(function (c) { return c.id; }));
-            const linkedNodes = escapeSvgAttr(allGroupIds.join(','));
+        validChildren.forEach(function (child, childIdx) {
+            const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
+            const stepRatio = validChildren.length > 1
+                ? ((childIdx + (groupIdx % 3) * 0.25) / Math.max(1, validChildren.length))
+                : 0.5;
+            const elbowY = Math.round(gapTop + Math.min(0.85, stepRatio) * gapSpan);
 
-            // קו אנכי יחיד מההורה/זוג אל פס החיבור של המשפחה הזו
-            svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" opacity="0.92" />';
+            const d = 'M ' + originX + ' ' + originY +
+                ' L ' + originX + ' ' + elbowY +
+                ' L ' + child.centerX + ' ' + elbowY +
+                ' L ' + child.centerX + ' ' + child.topY;
 
-            // חיבור אופקי של הקבוצה הזו (מה-originX ועד טווח הילדים של הקבוצה הזו בלבד)
-            const minSpanX = Math.min(originX, siblingMinX);
-            const maxSpanX = Math.max(originX, siblingMaxX);
-            if (maxSpanX > minSpanX) {
-                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + minSpanX + '" y1="' + busY + '" x2="' + maxSpanX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.4" opacity="0.95" />';
-            }
-
-            // קו אנכי לכל ילד מקבוצת ההורים הזו בלבד
-            validChildren.forEach(function (child) {
-                const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
-                svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.95" />';
-                if (validChildren.length >= 2) {
-                    svgLines += '<circle cx="' + child.centerX + '" cy="' + busY + '" r="3" fill="#2563eb" opacity="0.95" />';
-                }
-            });
+            svgLines += '<path class="tree-edge" data-nodes="' + childNodes + '" fill="none" stroke="#2563eb" stroke-width="2.2" opacity="0.92" d="' + d + '" />';
+            svgLines += '<circle cx="' + child.centerX + '" cy="' + child.topY + '" r="2.8" fill="#1d4ed8" opacity="0.95" />';
         });
+
+        // נקודת מוצא ברורה אצל ההורים/זוג
+        svgLines += '<circle cx="' + originX + '" cy="' + originY + '" r="3.2" fill="#334155" opacity="0.95" />';
+        void linkedNodes;
     });
 
     return '<svg xmlns="http://www.w3.org/2000/svg" class="tree-svg" width="' + maxW + '" height="' + totalH + '" viewBox="0 0 ' + maxW + ' ' + totalH + '" style="position:absolute; top:0; left:0; z-index:1; pointer-events:none; overflow:visible;">' + svgLines + '</svg>';
@@ -330,8 +303,8 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     const cardW = 165;
     const cardH = 62;
     const colGap = 44;
-    const familyExtraGap = 34;
-    const rowHeight = 168;
+    const familyExtraGap = 48;
+    const rowHeight = 172;
     const topOffset = 24;
     const leftOffset = 28;
     const stepX = cardW + colGap;
