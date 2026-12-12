@@ -48,7 +48,7 @@ function buildPersonCardHtml(person, x, y, cardW, cardH) {
     if (person.is_living === false) {
         if (person.death_type === 'holocaust') suffix = ' (הי״ד)';
         else if (person.death_type === 'idf') suffix = ' (חלל צה״ל ז״ל)';
-        else if (person.death_type === 'ww2_missing') suffix = ' (יצא למלחמת העולם השנייה ולא חזר)';
+        else if (person.death_type === 'ww2_missing') suffix = '';
         else suffix = ' (ז״ל)';
     }
 
