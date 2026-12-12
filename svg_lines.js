@@ -302,13 +302,15 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     const genLevels = new Map();
     people.forEach(function (p) {
         const id = String(p.person_id ?? p.id).trim();
-        const g = Number.isFinite(Number(computedGen[id])) ? Number(computedGen[id]) : 0;
+        const rawG = Number(computedGen[id]);
+        const g = Number.isFinite(rawG) ? Math.max(1, Math.floor(rawG)) : 1;
         if (!genLevels.has(g)) genLevels.set(g, []);
         genLevels.get(g).push(id);
     });
 
+    const minGen = 1;
     const extraRows = typeof extraEmptyRows === 'number' && extraEmptyRows > 0 ? extraEmptyRows : 0;
-    const maxGen = Math.max(0, ...Array.from(genLevels.keys())) + extraRows;
+    const maxGen = Math.max(minGen, ...Array.from(genLevels.keys())) + extraRows;
 
     const cardW = 165;
     const cardH = 62;
@@ -341,7 +343,8 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         return Math.max(0, Math.round(avgSlot));
     }
 
-    for (let g = 0; g <= maxGen; g++) {
+    for (let g = minGen; g <= maxGen; g++) {
+        const rowIndex = g - minGen;
         const idsInGen = (genLevels.get(g) || []).slice().sort(function (a, b) {
             const anchorA = getParentAnchorSlot(a, g);
             const anchorB = getParentAnchorSlot(b, g);
@@ -362,7 +365,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
             placedInGen.add(id);
 
             const x = leftOffset + startSlot * stepX;
-            const y = topOffset + g * rowHeight;
+            const y = topOffset + rowIndex * rowHeight;
             pos[id] = { x: x, y: y, gen: g };
             orderedIds.push(id);
 
@@ -374,7 +377,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
                 const partnerSlot = reserveSlot(g, null);
                 placedInGen.add(sid);
                 const px = leftOffset + partnerSlot * stepX;
-                const py = topOffset + g * rowHeight;
+                const py = topOffset + rowIndex * rowHeight;
                 pos[sid] = { x: px, y: py, gen: g };
                 orderedIds.push(sid);
             });
@@ -387,6 +390,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         });
     }
 
+    const totalRowsCount = maxGen - minGen + 1;
     let maxRight = leftOffset + cardW + 120;
     Object.values(pos).forEach(function (pt) {
         const rightEdge = pt.x + cardW + 80;
@@ -394,11 +398,12 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     });
 
     const maxW = Math.max(960, Math.round(maxRight));
-    const totalH = Math.max(480, Math.round(topOffset + (maxGen + 1) * rowHeight + 40));
+    const totalH = Math.max(480, Math.round(topOffset + totalRowsCount * rowHeight + 40));
 
     let bandsHtml = '';
-    for (let g = 0; g <= maxGen; g++) {
-        const bandTop = g * rowHeight;
+    for (let g = minGen; g <= maxGen; g++) {
+        const rowIndex = g - minGen;
+        const bandTop = rowIndex * rowHeight;
         bandsHtml += '<div class="gen-band" style="top:' + bandTop + 'px; left:0; width:' + maxW + 'px; height:' + rowHeight + 'px;">' +
             '<span class="gen-label">דור ' + g + '</span>' +
             '</div>';
@@ -413,6 +418,10 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     });
 
     const svgHtml = renderTreeSvg(maxW, totalH, pos, cardW, cardH, workingUnions, parentsByChild);
+
+    if (typeof initCanvasPanning === 'function') {
+        setTimeout(initCanvasPanning, 0);
+    }
 
     return '<div class="svg-board" style="position:relative; width:' + maxW + 'px; height:' + totalH + 'px;">' +
         bandsHtml +
