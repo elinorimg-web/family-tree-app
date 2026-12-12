@@ -9,10 +9,11 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return [String(a), String(b)].sort().join('__');
     }
 
+    // שומרים את נקודת האמצע המדויקת של קו הזוגיות (x, y) לכל זוג
     const unionLineMids = new Map();
-    const drawnUnions = new Set();
 
-    // 1. קווי זוגיות בתוך אותו דור
+    // 1. קווי זוגיות בתוך אותו דור (נישואין = קו מלא, גירושין = קו מקווקו)
+    const drawnUnions = new Set();
     (unionsList || []).forEach(u => {
         const p1 = pos[u.partner_1_id];
         const p2 = pos[u.partner_2_id];
@@ -52,7 +53,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         }
     });
 
-    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם
+    // 2. קיבוץ ילדים לפי קבוצת ההורים המדויקת שלהם (ללא ערבוב בין משפחות שונות באותו דור)
     const familyGroups = new Map();
     Object.keys(parentsByChild || {}).forEach(childId => {
         if (!pos[childId]) return;
@@ -71,9 +72,8 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return ax - bx;
     });
 
-    // ספירת קבוצות לכל מרווח דורות כדי לתת גובה מסדרון ייחודי לכל קבוצה
-    const gapGroupTotals = new Map();
-    const gapGroupCounters = new Map();
+    const laneCountPerGap = new Map();
+    const laneTotalsPerGap = new Map();
 
     groupsList.forEach(group => {
         const validChildren = group.childIds.filter(cid => pos[cid]);
@@ -81,7 +81,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const maxParentBottom = Math.max(...group.parentIds.map(id => pos[id].y + cardH));
         const minChildTopY = Math.min(...validChildren.map(cid => pos[cid].y));
         const gapKey = Math.round(maxParentBottom) + '_' + Math.round(minChildTopY);
-        gapGroupTotals.set(gapKey, (gapGroupTotals.get(gapKey) || 0) + 1);
+        laneTotalsPerGap.set(gapKey, (laneTotalsPerGap.get(gapKey) || 0) + 1);
     });
 
     groupsList.forEach(group => {
@@ -92,82 +92,71 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         if (validChildren.length === 0) return;
 
         const maxParentBottom = Math.max(...group.parentIds.map(id => pos[id].y + cardH));
-        const minChildTopY = Math.min(...validChildren.map(c => c.topY));
-        const gapKey = Math.round(maxParentBottom) + '_' + Math.round(minChildTopY);
-
-        const totalInGap = gapGroupTotals.get(gapKey) || 1;
-        const idxInGap = gapGroupCounters.get(gapKey) || 0;
-        gapGroupCounters.set(gapKey, idxInGap + 1);
-
-        // חיפוש זוגיות קיימת בין ההורים בקבוצה
         let originX;
         let originY;
-        let foundUnion = null;
 
-        for (let i = 0; i < group.parentIds.length && !foundUnion; i++) {
-            for (let j = i + 1; j < group.parentIds.length; j++) {
-                const mid = unionLineMids.get(getUnionKey(group.parentIds[i], group.parentIds[j]));
-                if (mid) {
-                    foundUnion = mid;
-                    break;
-                }
+        if (group.parentIds.length >= 2) {
+            const pairMid = unionLineMids.get(getUnionKey(group.parentIds[0], group.parentIds[1]));
+            if (pairMid) {
+                originX = pairMid.x;
+                originY = pairMid.y;
+            } else {
+                const xs = group.parentIds.map(id => pos[id].x + cardW / 2);
+                originX = (Math.min(...xs) + Math.max(...xs)) / 2;
+                originY = maxParentBottom;
             }
-        }
-
-        if (foundUnion) {
-            originX = foundUnion.x;
-            originY = foundUnion.y;
-        } else if (group.parentIds.length >= 2) {
-            const xs = group.parentIds.map(id => pos[id].x + cardW / 2);
-            originX = (Math.min(...xs) + Math.max(...xs)) / 2;
-            originY = maxParentBottom;
         } else {
             const pid = group.parentIds[0];
             originX = pos[pid].x + cardW / 2;
             originY = pos[pid].y + cardH;
         }
 
-        // חישוב גובה מסדרון (busY) בתוך המרווח בין הורים לילדים
-        const pad = 8;
-        const usableTop = Math.min(maxParentBottom + pad, minChildTopY - pad);
-        const usableBottom = Math.max(usableTop + 6, minChildTopY - pad);
-        const usableSpan = usableBottom - usableTop;
-        const busY = totalInGap === 1
-            ? (usableTop + usableBottom) / 2
-            : usableTop + ((idxInGap + 0.5) / totalInGap) * usableSpan;
+        const minChildTopY = Math.min(...validChildren.map(c => c.topY));
+        const gapTop = maxParentBottom + 10;
+        const gapBottom = minChildTopY - 10;
+        const gapSpan = Math.max(12, gapBottom - gapTop);
+
+        const gapKey = Math.round(maxParentBottom) + '_' + Math.round(minChildTopY);
+        const laneIndex = laneCountPerGap.get(gapKey) || 0;
+        laneCountPerGap.set(gapKey, laneIndex + 1);
+        const totalLanes = laneTotalsPerGap.get(gapKey) || 1;
+
+        const laneStep = gapSpan / (totalLanes + 1);
+        const busY = Math.min(gapBottom, Math.max(gapTop, gapTop + ((laneIndex + 1) * laneStep)));
 
         const childXs = validChildren.map(c => c.centerX);
         const siblingMinX = Math.min(...childXs);
         const siblingMaxX = Math.max(...childXs);
         const linkedNodes = [...group.parentIds, ...validChildren.map(c => c.id)].join(',');
 
-        // א. קו יורד מנקודת ההורים/זוג אל גובה המסדרון של הקבוצה
-        svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2" />';
+        // א. קו יורד מנקודת ההורים/זוג אל גובה המסדרון של הקבוצה הזו בלבד
+        svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" />';
 
-        // ב. קו אחים אופקי בין הילדים של הקבוצה הזו בלבד
+        // ב. קו אחים אופקי: מחבר רק בין הילדים של קבוצת ההורים הזו (כשיש לפחות 2 ילדים)
         if (validChildren.length >= 2 && siblingMaxX > siblingMinX) {
             const siblingNodes = validChildren.map(c => c.id).join(',');
             svgLines += '<line class="tree-edge" data-nodes="' + siblingNodes + '" x1="' + siblingMinX + '" y1="' + busY + '" x2="' + siblingMaxX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.2" />';
         }
 
-        // ג. חיבור אופקי קצר מ-originX אל טווח הילדים של הקבוצה
+        // ג. חיבור מקומי מ-originX אל פס האחים של הקבוצה הזו אם originX מחוץ לטווח הילדים
         if (validChildren.length >= 2) {
             if (originX < siblingMinX) {
-                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + busY + '" x2="' + siblingMinX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="1.8" />';
+                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + busY + '" x2="' + siblingMinX + '" y2="' + busY + '" stroke="#475569" stroke-width="1.8" />';
             } else if (originX > siblingMaxX) {
-                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + siblingMaxX + '" y1="' + busY + '" x2="' + originX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="1.8" />';
+                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + siblingMaxX + '" y1="' + busY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="1.8" />';
             }
         } else {
+            // ילד יחיד בקבוצה: חיבור ישיר מ-originX אל מרכז הילד בגובה busY
             const onlyChildX = validChildren[0].centerX;
             if (Math.abs(originX - onlyChildX) > 0.5) {
-                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + busY + '" x2="' + onlyChildX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="1.8" />';
+                svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + busY + '" x2="' + onlyChildX + '" y2="' + busY + '" stroke="#475569" stroke-width="1.8" />';
             }
         }
 
-        // ד. קו אנכי לכל ילד מהמסדרון אל ראש הכרטיס שלו
+        // ד. קו אנכי לכל ילד מקבוצת ההורים הזו מהמסדרון אל ראש הכרטיס שלו
         validChildren.forEach(child => {
             const childNodes = [...group.parentIds, child.id].join(',');
-            svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#2563eb" stroke-width="2" />';
+            svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#475569" stroke-width="2.2" />';
         });
     });
 
