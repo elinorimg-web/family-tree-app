@@ -90,19 +90,25 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         drawnUnions.add(pairKey);
 
         const isDivorced = status === 'divorced';
-        const dashAttr = isDivorced ? ' stroke-dasharray="6,5"' : '';
+        const dashAttr = isDivorced ? ' stroke-dasharray="5,4"' : '';
         const strokeColor = isDivorced ? '#dc2626' : '#334155';
         const nodesAttr = escapeSvgAttr(id1 + ',' + id2);
 
         const leftCard = p1.x < p2.x ? p1 : p2;
         const rightCard = p1.x < p2.x ? p2 : p1;
         const yMid = leftCard.y + cardH / 2;
-        const xStart = leftCard.x + cardW;
-        const xEnd = rightCard.x;
+        const rawStartX = leftCard.x + cardW;
+        const rawEndX = rightCard.x;
 
-        if (xEnd >= xStart) {
-            const midX = (xStart + xEnd) / 2;
-            svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.2" opacity="0.92"' + dashAttr + ' />';
+        if (rawEndX >= rawStartX) {
+            const inset = Math.min(8, Math.max(0, (rawEndX - rawStartX) / 4));
+            const lineStartX = rawStartX + inset;
+            const lineEndX = rawEndX - inset;
+            const midX = (rawStartX + rawEndX) / 2;
+
+            if (lineEndX > lineStartX) {
+                svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + lineStartX + '" y1="' + yMid + '" x2="' + lineEndX + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.2" opacity="0.92"' + dashAttr + ' />';
+            }
             unionLineMids.set(getUnionPairKey(id1, id2), {
                 x: midX,
                 y: yMid
@@ -321,9 +327,9 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     const cardW = 165;
     const cardH = 62;
-    const spouseGap = 40;
+    const spouseGap = 42;
     const siblingGap = 38;
-    const clusterGap = 68;
+    const clusterGap = 76;
     const rowHeight = 192;
     const topOffset = 24;
     const leftOffset = 28;
