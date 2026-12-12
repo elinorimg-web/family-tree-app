@@ -75,7 +75,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
     const unionLineMids = new Map();
     const drawnUnions = new Set();
 
-    // 1. קווי זוגיות (נישואין = קו מלא, גירושין = קו מקווקו אדום)
+    // 1. קווי זוגיות בלבד (נישואין = קו מלא, גירושין = קו מקווקו אדום)
     (unionsList || []).forEach(function (u) {
         if (!u) return;
         const id1 = String(u.partner_1_id ?? '').trim();
@@ -193,8 +193,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const gapTop = maxParentBottom + 14;
         const gapBottom = minChildTopY - 14;
         const gapSpan = Math.max(18, gapBottom - gapTop);
-        const allGroupIds = group.parentIds.concat(validChildren.map(function (c) { return c.id; }));
-        const linkedNodes = escapeSvgAttr(allGroupIds.join(','));
 
         validChildren.forEach(function (child, childIdx) {
             const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
@@ -211,8 +209,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             svgLines += '<path class="tree-edge" data-nodes="' + childNodes + '" fill="none" stroke="#2563eb" stroke-width="2.2" opacity="0.92" d="' + d + '" />';
             svgLines += '<circle class="tree-edge" data-nodes="' + childNodes + '" cx="' + child.centerX + '" cy="' + child.topY + '" r="2.8" fill="#1d4ed8" opacity="0.95" />';
         });
-
-        void linkedNodes;
     });
 
     return '<svg xmlns="http://www.w3.org/2000/svg" class="tree-svg" width="' + maxW + '" height="' + totalH + '" viewBox="0 0 ' + maxW + ' ' + totalH + '" style="position:absolute; top:0; left:0; z-index:1; pointer-events:none; overflow:visible;">' + svgLines + '</svg>';
@@ -304,7 +300,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     const cardW = 165;
     const cardH = 62;
     const colGap = 44;
-    const familyExtraGap = 48;
+    const familyExtraGap = 52;
     const rowHeight = 172;
     const topOffset = 24;
     const leftOffset = 28;
