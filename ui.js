@@ -71,48 +71,56 @@ function resetBranchFocus() {
 }
 
 function highlightConnections(personId) {
-    const pidStr = String(personId);
+    const pidStr = String(personId ?? '').trim();
+    if (!pidStr) return;
     document.querySelectorAll('.tree-edge').forEach(function (el) {
         const linked = (el.dataset.nodes || '').split(',').map(function (s) { return s.trim(); });
         const isLinked = linked.includes(pidStr);
-        el.style.opacity = isLinked ? '1' : '0.12';
-        if (isLinked) el.setAttribute('stroke-width', '3.5');
+        el.style.opacity = isLinked ? '1' : '0.14';
+        if (isLinked) {
+            el.setAttribute('stroke-width', '3.5');
+        }
     });
 }
 
 function clearHighlights() {
     document.querySelectorAll('.tree-edge').forEach(function (el) {
         el.style.opacity = '0.92';
-        el.setAttribute('stroke-width', '2.4');
+        const isSiblingBus = el.getAttribute('stroke') === '#2563eb' && Number(el.getAttribute('x2')) > Number(el.getAttribute('x1'));
+        el.setAttribute('stroke-width', isSiblingBus ? '2.5' : '2.2');
     });
 }
 
 function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
-    const rootStr = String(rootId);
+    const rootStr = String(rootId ?? '').trim();
     const keep = new Set([rootStr]);
 
     (relationships || []).forEach(function (r) {
-        if (String(r.child_id) === rootStr) keep.add(String(r.parent_id));
+        if (!r) return;
+        if (String(r.child_id ?? '').trim() === rootStr) keep.add(String(r.parent_id ?? '').trim());
     });
     (unionsList || []).forEach(function (u) {
-        if (String(u.partner_1_id) === rootStr) keep.add(String(u.partner_2_id));
-        if (String(u.partner_2_id) === rootStr) keep.add(String(u.partner_1_id));
+        if (!u) return;
+        if (String(u.partner_1_id ?? '').trim() === rootStr) keep.add(String(u.partner_2_id ?? '').trim());
+        if (String(u.partner_2_id ?? '').trim() === rootStr) keep.add(String(u.partner_1_id ?? '').trim());
     });
 
     let added = true;
     while (added) {
         added = false;
         (relationships || []).forEach(function (r) {
-            const pId = String(r.parent_id);
-            const cId = String(r.child_id);
+            if (!r) return;
+            const pId = String(r.parent_id ?? '').trim();
+            const cId = String(r.child_id ?? '').trim();
             if (keep.has(pId) && !keep.has(cId)) {
                 keep.add(cId);
                 added = true;
             }
         });
         (unionsList || []).forEach(function (u) {
-            const u1 = String(u.partner_1_id);
-            const u2 = String(u.partner_2_id);
+            if (!u) return;
+            const u1 = String(u.partner_1_id ?? '').trim();
+            const u2 = String(u.partner_2_id ?? '').trim();
             if (keep.has(u1) && !keep.has(u2)) {
                 keep.add(u2);
                 added = true;
@@ -126,7 +134,8 @@ function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
 
     const subMap = {};
     Object.keys(peopleMap || {}).forEach(function (id) {
-        if (keep.has(String(id))) subMap[id] = peopleMap[id];
+        const cleanId = String(id).trim();
+        if (keep.has(cleanId)) subMap[cleanId] = peopleMap[id];
     });
     return subMap;
 }
@@ -144,7 +153,7 @@ function escapeCssAttr(str) {
 }
 
 function highlightSearchedCardInDom(personId) {
-    const pidStr = String(personId);
+    const pidStr = String(personId ?? '').trim();
     document.querySelectorAll('.node-card.search-matched').forEach(function (el) {
         el.classList.remove('search-matched');
     });
@@ -161,7 +170,7 @@ function highlightSearchedCardInDom(personId) {
 }
 
 function focusOnPersonCard(personId) {
-    const pidStr = String(personId);
+    const pidStr = String(personId ?? '').trim();
     window.activeSearchHighlightPersonId = pidStr;
 
     const currentFocusId = getFocusedPersonId();
@@ -370,6 +379,7 @@ function computeExactGenerations(people, rels, unionsList) {
         let changed = false;
 
         (rels || []).forEach(function (r) {
+            if (!r) return;
             const pId = String(r.parent_id ?? '').trim();
             const cId = String(r.child_id ?? '').trim();
             if (!gen.hasOwnProperty(pId) || !gen.hasOwnProperty(cId)) return;
@@ -392,6 +402,7 @@ function computeExactGenerations(people, rels, unionsList) {
         });
 
         (unionsList || []).forEach(function (u) {
+            if (!u) return;
             const u1 = String(u.partner_1_id ?? '').trim();
             const u2 = String(u.partner_2_id ?? '').trim();
             if (!gen.hasOwnProperty(u1) || !gen.hasOwnProperty(u2)) return;
