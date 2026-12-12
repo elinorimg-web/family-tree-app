@@ -75,7 +75,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
     const unionLineMids = new Map();
     const drawnUnions = new Set();
 
-    // 1. קווי זוגיות בלבד (נישואין = קו מלא, גירושין = קו מקווקו אדום)
+    // 1. קווי זוגיות (נישואין = קו מלא, גירושין = קו מקווקו אדום)
     (unionsList || []).forEach(function (u) {
         if (!u) return;
         const id1 = String(u.partner_1_id ?? '').trim();
@@ -153,7 +153,9 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return ax - bx;
     });
 
-    groupsList.forEach(function (group, groupIdx) {
+    // חלוקת גבהי אלבוו לפי מרווח הדורות כדי שקבוצות שונות לא יתערבבו
+    const groupsByGap = new Map();
+    groupsList.forEach(function (group) {
         const validChildren = group.childIds
             .map(function (cid) {
                 return {
@@ -170,44 +172,65 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             null,
             group.parentIds.map(function (id) { return pos[id].y + cardH; })
         );
-
-        let originX;
-        let originY;
-        if (group.parentIds.length >= 2) {
-            const pairMid = unionLineMids.get(getUnionPairKey(group.parentIds[0], group.parentIds[1]));
-            if (pairMid) {
-                originX = pairMid.x;
-                originY = pairMid.y;
-            } else {
-                const xs = group.parentIds.map(function (id) { return pos[id].x + cardW / 2; });
-                originX = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
-                originY = maxParentBottom;
-            }
-        } else {
-            const pid = group.parentIds[0];
-            originX = pos[pid].x + cardW / 2;
-            originY = pos[pid].y + cardH;
-        }
-
         const minChildTopY = Math.min.apply(null, validChildren.map(function (c) { return c.topY; }));
-        const gapTop = maxParentBottom + 14;
-        const gapBottom = minChildTopY - 14;
-        const gapSpan = Math.max(18, gapBottom - gapTop);
+        const gapKey = Math.round(maxParentBottom / 170) + '_' + Math.round(minChildTopY / 170);
 
-        validChildren.forEach(function (child, childIdx) {
-            const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
-            const stepRatio = validChildren.length > 1
-                ? ((childIdx + (groupIdx % 3) * 0.25) / Math.max(1, validChildren.length))
-                : 0.5;
-            const elbowY = Math.round(gapTop + Math.min(0.85, stepRatio) * gapSpan);
+        if (!groupsByGap.has(gapKey)) {
+            groupsByGap.set(gapKey, []);
+        }
+        groupsByGap.get(gapKey).push({
+            group: group,
+            validChildren: validChildren,
+            maxParentBottom: maxParentBottom,
+            minChildTopY: minChildTopY
+        });
+    });
 
-            const d = 'M ' + originX + ' ' + originY +
-                ' L ' + originX + ' ' + elbowY +
-                ' L ' + child.centerX + ' ' + elbowY +
-                ' L ' + child.centerX + ' ' + child.topY;
+    groupsByGap.forEach(function (gapItems) {
+        const totalInGap = gapItems.length;
+        gapItems.forEach(function (item, gIdx) {
+            const group = item.group;
+            const validChildren = item.validChildren;
+            const maxParentBottom = item.maxParentBottom;
+            const minChildTopY = item.minChildTopY;
 
-            svgLines += '<path class="tree-edge" data-nodes="' + childNodes + '" fill="none" stroke="#2563eb" stroke-width="2.2" opacity="0.92" d="' + d + '" />';
-            svgLines += '<circle class="tree-edge" data-nodes="' + childNodes + '" cx="' + child.centerX + '" cy="' + child.topY + '" r="2.8" fill="#1d4ed8" opacity="0.95" />';
+            let originX;
+            let originY;
+            if (group.parentIds.length >= 2) {
+                const pairMid = unionLineMids.get(getUnionPairKey(group.parentIds[0], group.parentIds[1]));
+                if (pairMid) {
+                    originX = pairMid.x;
+                    originY = pairMid.y;
+                } else {
+                    const xs = group.parentIds.map(function (id) { return pos[id].x + cardW / 2; });
+                    originX = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
+                    originY = maxParentBottom;
+                }
+            } else {
+                const pid = group.parentIds[0];
+                originX = pos[pid].x + cardW / 2;
+                originY = pos[pid].y + cardH;
+            }
+
+            const gapTop = maxParentBottom + 14;
+            const gapBottom = minChildTopY - 14;
+            const gapSpan = Math.max(20, gapBottom - gapTop);
+
+            validChildren.forEach(function (child, cIdx) {
+                const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
+                const laneSlot = gIdx * Math.max(1, validChildren.length) + cIdx;
+                const totalLanes = Math.max(1, totalInGap * Math.max(1, validChildren.length));
+                const ratio = totalLanes > 1 ? (laneSlot / (totalLanes - 1)) : 0.5;
+                const elbowY = Math.round(gapTop + ratio * gapSpan);
+
+                const d = 'M ' + originX + ' ' + originY +
+                    ' L ' + originX + ' ' + elbowY +
+                    ' L ' + child.centerX + ' ' + elbowY +
+                    ' L ' + child.centerX + ' ' + child.topY;
+
+                svgLines += '<path class="tree-edge" data-nodes="' + childNodes + '" fill="none" stroke="#2563eb" stroke-width="2.2" opacity="0.92" d="' + d + '" />';
+                svgLines += '<circle class="tree-edge" data-nodes="' + childNodes + '" cx="' + child.centerX + '" cy="' + child.topY + '" r="2.8" fill="#1d4ed8" opacity="0.95" />';
+            });
         });
     });
 
@@ -284,97 +307,159 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         if (!spouseMap[u2].includes(u1)) spouseMap[u2].push(u1);
     });
 
-    const genLevels = new Map();
+    const genById = {};
     people.forEach(function (p) {
         const id = String(p.person_id ?? p.id).trim();
         const rawG = Number(computedGen[id]);
-        const g = Number.isFinite(rawG) ? Math.max(1, Math.floor(rawG)) : 1;
-        if (!genLevels.has(g)) genLevels.set(g, []);
-        genLevels.get(g).push(id);
+        genById[id] = Number.isFinite(rawG) ? Math.max(1, Math.floor(rawG)) : 1;
     });
 
     const minGen = 1;
     const extraRows = typeof extraEmptyRows === 'number' && extraEmptyRows > 0 ? extraEmptyRows : 0;
-    const maxGen = Math.max(minGen, ...Array.from(genLevels.keys())) + extraRows;
+    const maxGen = Math.max(minGen, ...Object.values(genById)) + extraRows;
 
     const cardW = 165;
     const cardH = 62;
     const colGap = 44;
-    const familyExtraGap = 52;
-    const rowHeight = 172;
+    const branchGap = 64;
+    const rowHeight = 178;
     const topOffset = 24;
     const leftOffset = 28;
     const stepX = cardW + colGap;
 
-    const pos = {};
-    const orderedIds = [];
+    // חישוב רוחב כל תת-ענף כך שילדים ישבו ישירות מתחת להוריהם בלי להתפזר
+    const visiting = new Set();
+    const subtreeWidthCache = new Map();
 
-    for (let g = minGen; g <= maxGen; g++) {
-        const rowIndex = g - minGen;
-        const rowY = topOffset + rowIndex * rowHeight;
-        const idsInGen = (genLevels.get(g) || []).slice().sort(function (a, b) {
-            const pA = (parentsByChild[a] || []).filter(function (pid) { return pos[pid] && pos[pid].gen < g; });
-            const pB = (parentsByChild[b] || []).filter(function (pid) { return pos[pid] && pos[pid].gen < g; });
-            const anchorA = pA.length
-                ? pA.reduce(function (s, pid) { return s + pos[pid].x; }, 0) / pA.length
-                : Infinity;
-            const anchorB = pB.length
-                ? pB.reduce(function (s, pid) { return s + pos[pid].x; }, 0) / pB.length
-                : Infinity;
-            if (anchorA !== anchorB) return anchorA - anchorB;
-            return String(a).localeCompare(String(b), undefined, { numeric: true });
+    function getUnitWidth(id) {
+        const partnersInSameGen = (spouseMap[id] || []).filter(function (sid) {
+            return genById[sid] === genById[id];
+        });
+        const unitCount = 1 + partnersInSameGen.length;
+        return unitCount * cardW + Math.max(0, unitCount - 1) * colGap;
+    }
+
+    function getSubtreeSpan(id) {
+        if (subtreeWidthCache.has(id)) return subtreeWidthCache.get(id);
+        if (visiting.has(id)) return getUnitWidth(id);
+        visiting.add(id);
+
+        const partnersInSameGen = (spouseMap[id] || []).filter(function (sid) {
+            return genById[sid] === genById[id];
+        });
+        const familyMembers = [id].concat(partnersInSameGen);
+
+        const childSet = new Set();
+        familyMembers.forEach(function (mid) {
+            (childrenByParent[mid] || []).forEach(function (cid) {
+                if (genById[cid] > genById[id]) {
+                    childSet.add(cid);
+                }
+            });
         });
 
-        const rowSequence = [];
-        const placedInGen = new Set();
+        const children = Array.from(childSet);
+        const ownW = getUnitWidth(id);
 
-        function insertPersonAt(id, insertIndex) {
-            if (placedInGen.has(id) || !idsInGen.includes(id)) return;
-            placedInGen.add(id);
-            const idx = Math.max(0, Math.min(rowSequence.length, insertIndex));
-            rowSequence.splice(idx, 0, id);
-
-            let offset = 1;
-            const partners = (spouseMap[id] || []).filter(function (sid) {
-                return !placedInGen.has(sid) && idsInGen.includes(sid);
-            });
-            partners.forEach(function (sid) {
-                placedInGen.add(sid);
-                rowSequence.splice(idx + offset, 0, sid);
-                offset += 1;
-            });
+        if (children.length === 0) {
+            visiting.delete(id);
+            subtreeWidthCache.set(id, ownW);
+            return ownW;
         }
 
-        idsInGen.forEach(function (id) {
-            if (placedInGen.has(id)) return;
-            const pIds = (parentsByChild[id] || []).filter(function (pid) { return pos[pid] && pos[pid].gen < g; });
-            let desiredIdx = rowSequence.length;
-            if (pIds.length > 0) {
-                const avgParentX = pIds.reduce(function (s, pid) { return s + pos[pid].x; }, 0) / pIds.length;
-                const approxSlot = Math.max(0, Math.round((avgParentX - leftOffset) / stepX));
-                desiredIdx = Math.min(rowSequence.length, approxSlot);
-            }
-            insertPersonAt(id, desiredIdx);
+        let childrenTotalW = 0;
+        children.forEach(function (cid, idx) {
+            if (idx > 0) childrenTotalW += colGap;
+            childrenTotalW += getSubtreeSpan(cid);
         });
 
-        let currentX = leftOffset;
-        rowSequence.forEach(function (id, slotIdx) {
-            if (slotIdx > 0) {
-                const prevId = rowSequence[slotIdx - 1];
-                const areSpouses = (spouseMap[prevId] || []).includes(id);
-                const prevParents = (parentsByChild[prevId] || []).sort().join(',');
-                const currParents = (parentsByChild[id] || []).sort().join(',');
-                const sameFamilyUnit = areSpouses || (prevParents && prevParents === currParents);
-                currentX += sameFamilyUnit ? stepX : (stepX + familyExtraGap);
-            }
-            pos[id] = {
-                x: currentX,
+        const span = Math.max(ownW, childrenTotalW);
+        visiting.delete(id);
+        subtreeWidthCache.set(id, span);
+        return span;
+    }
+
+    const pos = {};
+    const orderedIds = [];
+    const nextXByGen = new Map();
+
+    function allocX(g, preferredX, widthNeeded) {
+        const minAllowed = nextXByGen.get(g) ?? leftOffset;
+        const x = Math.max(minAllowed, preferredX !== undefined && preferredX !== null ? preferredX : minAllowed);
+        nextXByGen.set(g, x + widthNeeded + branchGap);
+        return x;
+    }
+
+    const placedGlobal = new Set();
+
+    function placeSubtree(id, targetCenterX) {
+        if (!genById[id] || placedGlobal.has(id)) return;
+        const g = genById[id];
+        const rowIndex = g - minGen;
+        const rowY = topOffset + rowIndex * rowHeight;
+
+        const partnersInSameGen = (spouseMap[id] || []).filter(function (sid) {
+            return !placedGlobal.has(sid) && genById[sid] === g;
+        });
+        const unitIds = [id].concat(partnersInSameGen);
+        const unitW = unitIds.length * cardW + Math.max(0, unitIds.length - 1) * colGap;
+
+        const desiredStartX = (targetCenterX !== undefined && targetCenterX !== null)
+            ? (targetCenterX - unitW / 2)
+            : (nextXByGen.get(g) ?? leftOffset);
+
+        const actualStartX = allocX(g, desiredStartX, unitW);
+
+        unitIds.forEach(function (uid, idx) {
+            if (placedGlobal.has(uid)) return;
+            placedGlobal.add(uid);
+            pos[uid] = {
+                x: actualStartX + idx * stepX,
                 y: rowY,
                 gen: g
             };
-            orderedIds.push(id);
+            orderedIds.push(uid);
         });
+
+        const childSet = new Set();
+        unitIds.forEach(function (uid) {
+            (childrenByParent[uid] || []).forEach(function (cid) {
+                if (!placedGlobal.has(cid) && genById[cid] > g) {
+                    childSet.add(cid);
+                }
+            });
+        });
+
+        const children = Array.from(childSet).sort(function (a, b) {
+            return String(a).localeCompare(String(b), undefined, { numeric: true });
+        });
+
+        if (children.length > 0) {
+            const spans = children.map(function (cid) { return getSubtreeSpan(cid); });
+            const totalChildrenW = spans.reduce(function (s, w) { return s + w; }, 0) + Math.max(0, children.length - 1) * colGap;
+            const unitCenterX = actualStartX + unitW / 2;
+            let cursorX = unitCenterX - totalChildrenW / 2;
+
+            children.forEach(function (cid, i) {
+                const cSpan = spans[i];
+                const childCenterX = cursorX + cSpan / 2;
+                placeSubtree(cid, childCenterX);
+                cursorX += cSpan + colGap;
+            });
+        }
     }
+
+    // מיקום שורשים או רשומות שעוד לא מוקמו לפי סדר הדורות
+    const allIdsSorted = Object.keys(genById).sort(function (a, b) {
+        if (genById[a] !== genById[b]) return genById[a] - genById[b];
+        return String(a).localeCompare(String(b), undefined, { numeric: true });
+    });
+
+    allIdsSorted.forEach(function (id) {
+        if (!placedGlobal.has(id)) {
+            placeSubtree(id);
+        }
+    });
 
     const totalRowsCount = maxGen - minGen + 1;
     let maxRight = leftOffset + cardW + 120;
