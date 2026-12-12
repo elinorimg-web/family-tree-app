@@ -26,6 +26,8 @@ function getCardClasses(person) {
             classes.push('holocaust');
         } else if (person.death_type === 'idf') {
             classes.push('idf');
+        } else if (person.death_type === 'ww2_missing') {
+            classes.push('ww2-missing');
         } else {
             classes.push('deceased');
         }
@@ -46,6 +48,7 @@ function buildPersonCardHtml(person, x, y, cardW, cardH) {
     if (person.is_living === false) {
         if (person.death_type === 'holocaust') suffix = ' (הי״ד)';
         else if (person.death_type === 'idf') suffix = ' (חלל צה״ל ז״ל)';
+        else if (person.death_type === 'ww2_missing') suffix = ' (יצא למלחמת העולם השנייה ולא חזר)';
         else suffix = ' (ז״ל)';
     }
 
@@ -201,23 +204,19 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const allGroupIds = group.parentIds.concat(validChildren.map(function (c) { return c.id; }));
         const linkedNodes = escapeSvgAttr(allGroupIds.join(','));
 
-        // קו יורד מההורים/זוג אל פס החיבור של המשפחה
         svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + originY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2.2" opacity="0.92" />';
 
-        // קו אחים אופקי מדויק בין הילדים של אותה משפחה בלבד
         if (validChildren.length >= 2 && siblingMaxX > siblingMinX) {
             const siblingNodes = escapeSvgAttr(validChildren.map(function (c) { return c.id; }).join(','));
             svgLines += '<line class="tree-edge" data-nodes="' + siblingNodes + '" x1="' + siblingMinX + '" y1="' + busY + '" x2="' + siblingMaxX + '" y2="' + busY + '" stroke="#2563eb" stroke-width="2.5" opacity="0.96" />';
         }
 
-        // חיבור אופקי מנקודת ההורים אל טווח הילדים של הקבוצה אם originX מחוץ לטווח
         if (originX < siblingMinX) {
             svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + originX + '" y1="' + busY + '" x2="' + siblingMinX + '" y2="' + busY + '" stroke="#475569" stroke-width="2" opacity="0.92" />';
         } else if (originX > siblingMaxX) {
             svgLines += '<line class="tree-edge" data-nodes="' + linkedNodes + '" x1="' + siblingMaxX + '" y1="' + busY + '" x2="' + originX + '" y2="' + busY + '" stroke="#475569" stroke-width="2" opacity="0.92" />';
         }
 
-        // קו אנכי לכל ילד מקבוצת ההורים הזו מהמסדרון אל ראש הכרטיס שלו + נקודת צומת קטנה
         validChildren.forEach(function (child) {
             const childNodes = escapeSvgAttr(group.parentIds.concat([child.id]).join(','));
             svgLines += '<line class="tree-edge" data-nodes="' + childNodes + '" x1="' + child.centerX + '" y1="' + busY + '" x2="' + child.centerX + '" y2="' + child.topY + '" stroke="#2563eb" stroke-width="2.2" opacity="0.95" />';
