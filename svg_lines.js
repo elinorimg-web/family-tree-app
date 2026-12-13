@@ -72,7 +72,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return '';
     }
 
-    // זיהוי זוגות שיש להם ילדים משותפים כדי לסמן עליהם נקודת פיצול לילדים
     const unionsWithChildren = new Set();
     Object.keys(parentsByChild || {}).forEach(function (childId) {
         const cid = String(childId ?? '').trim();
@@ -108,7 +107,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         drawnUnions.add(drawKey);
 
         const isDivorced = status === 'divorced';
-        const dashAttr = isDivorced ? ' stroke-dasharray="5,4"' : '';
+        const dashAttr = isDivorced ? ' stroke-dasharray="6,5"' : '';
         const strokeColor = isDivorced ? '#dc2626' : '#334155';
         const nodesAttr = escapeSvgAttr(id1 + ',' + id2);
         const hasKids = unionsWithChildren.has(pairKey);
@@ -301,11 +300,13 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     const parentsByChild = {};
     const childrenByParent = {};
+    const adj = {};
 
     people.forEach(function (p) {
         const id = String(p.person_id ?? p.id).trim();
         parentsByChild[id] = [];
         childrenByParent[id] = [];
+        adj[id] = new Set();
     });
 
     workingRels.forEach(function (r) {
@@ -319,6 +320,8 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         if (!childrenByParent[pId].includes(cId)) {
             childrenByParent[pId].push(cId);
         }
+        adj[pId].add(cId);
+        adj[cId].add(pId);
     });
 
     const spouseMap = {};
@@ -331,6 +334,28 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         if (!spouseMap[u2]) spouseMap[u2] = [];
         if (!spouseMap[u1].includes(u2)) spouseMap[u1].push(u2);
         if (!spouseMap[u2].includes(u1)) spouseMap[u2].push(u1);
+        adj[u1].add(u2);
+        adj[u2].add(u1);
+    });
+
+    // זיהוי רכיבים קשירים נפרדים (אשכולות/משפחות שאינן מחוברות זו לזו)
+    const componentById = {};
+    let compCounter = 0;
+    Object.keys(adj).forEach(function (startId) {
+        if (componentById[startId] !== undefined) return;
+        compCounter += 1;
+        const compId = compCounter;
+        const queue = [startId];
+        componentById[startId] = compId;
+        while (queue.length > 0) {
+            const curr = queue.shift();
+            adj[curr].forEach(function (nxt) {
+                if (componentById[nxt] === undefined) {
+                    componentById[nxt] = compId;
+                    queue.push(nxt);
+                }
+            });
+        }
     });
 
     const genById = {};
@@ -346,9 +371,9 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     const cardW = 165;
     const cardH = 62;
-    const spouseGap = 40;
-    const siblingGap = 38;
-    const clusterGap = 80;
+    const spouseGap = 54;
+    const siblingGap = 42;
+    const clusterGap = 135;
     const rowHeight = 192;
     const topOffset = 24;
     const leftOffset = 28;
@@ -358,14 +383,15 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     const placed = new Set();
     const rightCursorByGen = new Map();
 
-    function allocateNonOverlappingX(g, desiredLeft, width) {
+    function allocateNonOverlappingX(g, desiredLeft, width, isNewCluster) {
         const minLeft = rightCursorByGen.get(g) ?? leftOffset;
-        const finalLeft = Math.max(minLeft, desiredLeft);
-        rightCursorByGen.set(g, finalLeft + width + clusterGap);
+        const extra = isNewCluster && minLeft > leftOffset ? clusterGap : 0;
+        const finalLeft = Math.max(minLeft + extra, desiredLeft);
+        rightCursorByGen.set(g, finalLeft + width + siblingGap);
         return finalLeft;
     }
 
-    function placeFamilyUnit(rootId, desiredCenterX) {
+    function placeFamilyUnit(rootId, desiredCenterX, isNewCluster) {
         if (!genById[rootId] || placed.has(rootId)) return;
         const g = genById[rootId];
         const rowY = topOffset + (g - minGen) * rowHeight;
@@ -380,7 +406,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
             ? (desiredCenterX - unitW / 2)
             : (rightCursorByGen.get(g) ?? leftOffset);
 
-        const startX = allocateNonOverlappingX(g, desiredLeft, unitW);
+        const startX = allocateNonOverlappingX(g, desiredLeft, unitW, Boolean(isNewCluster));
 
         unitIds.forEach(function (uid, idx) {
             if (placed.has(uid)) return;
@@ -414,28 +440,37 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
             children.forEach(function (cid) {
                 const childCenterX = cursorX + childWidth / 2;
-                placeFamilyUnit(cid, childCenterX);
+                placeFamilyUnit(cid, childCenterX, false);
                 cursorX += childWidth + siblingGap;
             });
         }
     }
 
     const sortedAll = Object.keys(genById).sort(function (a, b) {
+        if (componentById[a] !== componentById[b]) return componentById[a] - componentById[b];
         if (genById[a] !== genById[b]) return genById[a] - genById[b];
         return String(a).localeCompare(String(b), undefined, { numeric: true });
     });
+
+    const seenComponents = new Set();
 
     sortedAll.forEach(function (id) {
         if (placed.has(id)) return;
         const hasParent = (parentsByChild[id] || []).some(function (pid) { return Boolean(genById[pid]); });
         if (!hasParent) {
-            placeFamilyUnit(id);
+            const compId = componentById[id];
+            const isNewCluster = !seenComponents.has(compId);
+            seenComponents.add(compId);
+            placeFamilyUnit(id, null, isNewCluster);
         }
     });
 
     sortedAll.forEach(function (id) {
         if (!placed.has(id)) {
-            placeFamilyUnit(id);
+            const compId = componentById[id];
+            const isNewCluster = !seenComponents.has(compId);
+            seenComponents.add(compId);
+            placeFamilyUnit(id, null, isNewCluster);
         }
     });
 
