@@ -353,6 +353,8 @@ function getPersonFormPayload() {
 function resetPersonForm() {
     window.editingPersonId = null;
     pendingRelation = null;
+    window.pendingRelativeRelation = null;
+    window.pendingRelativeTargetId = null;
 
     if (typeof hideSiblingParentSelectorUI === 'function') {
         hideSiblingParentSelectorUI();
@@ -457,14 +459,166 @@ function startEditPerson(personId) {
     if (formBox) formBox.scrollIntoView({ behavior: 'smooth' });
 }
 
-async function attachPendingRelation(newPersonId, relInfo) {
-    if (!relInfo || !relInfo.type || !relInfo.targetId || !currentTreeId) return false;
+window.onRelativeAddModeStarted = function (info) {
+    if (!info) return;
+    const tId = normalizeId(info.targetPersonId) || normalizeId(contextTargetPersonId);
+    const rType = String(info.relType || '').trim();
+    if (tId) {
+        contextTargetPersonId = tId;
+        window.contextTargetPersonId = tId;
+    }
+    if (rType && tId) {
+        pendingRelation = {
+            type: rType,
+            targetId: tId
+        };
+    }
+};
 
-    if (typeof applyRelationBetween === 'function') {
-        return await applyRelationBetween(relInfo.type, normalizeId(relInfo.targetId), normalizeId(newPersonId));
+async function postFirstAvailableEndpoint(endpoints, payload) {
+    let lastErr = null;
+    for (let i = 0; i < endpoints.length; i++) {
+        const url = endpoints[i];
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (res.status === 404) {
+                lastErr = new Error('Endpoint not found: ' + url);
+                continue;
+            }
+            const data = await res.json().catch(function () { return {}; });
+            if (!res.ok) {
+                throw new Error(data.error || ('שגיאה בשמירת הקשר (' + res.status + ')'));
+            }
+            return data;
+        } catch (err) {
+            lastErr = err;
+        }
+    }
+    throw lastErr || new Error('לא נמצאה נקודת קצה תקינה לשמירת קשר');
+}
+
+async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
+    const rType = String(relType || '').trim();
+    const targetId = normalizeId(targetPersonId);
+    const relId = normalizeId(relativePersonId);
+    if (!currentTreeId || !rType || !targetId || !relId || targetId === relId) {
+        return false;
+    }
+
+    if (rType === 'spouse_married' || rType === 'spouse_divorced') {
+        const status = rType === 'spouse_divorced' ? 'divorced' : 'married';
+        await postFirstAvailableEndpoint(
+            [
+                '/api/trees/' + encodeURIComponent(currentTreeId) + '/unions',
+                '/api/unions'
+            ],
+            {
+                tree_id: currentTreeId,
+                partner_1_id: targetId,
+                partner_2_id: relId,
+                union_status: status,
+                status: status
+            }
+        );
+        return true;
+    }
+
+    if (rType === 'father' || rType === 'mother') {
+        await postFirstAvailableEndpoint(
+            [
+                '/api/trees/' + encodeURIComponent(currentTreeId) + '/relationships',
+                '/api/relationships'
+            ],
+            {
+                tree_id: currentTreeId,
+                parent_id: relId,
+                child_id: targetId,
+                relation_type: rType
+            }
+        );
+        return true;
+    }
+
+    if (rType === 'son' || rType === 'daughter' || rType === 'child') {
+        await postFirstAvailableEndpoint(
+            [
+                '/api/trees/' + encodeURIComponent(currentTreeId) + '/relationships',
+                '/api/relationships'
+            ],
+            {
+                tree_id: currentTreeId,
+                parent_id: targetId,
+                child_id: relId,
+                relation_type: rType
+            }
+        );
+        return true;
+    }
+
+    if (rType === 'brother' || rType === 'sister') {
+        const parentIds = currentRelationships
+            .filter(function (r) { return normalizeId(r.child_id) === targetId; })
+            .map(function (r) { return normalizeId(r.parent_id); })
+            .filter(Boolean);
+
+        if (parentIds.length > 0) {
+            for (let i = 0; i < parentIds.length; i++) {
+                await postFirstAvailableEndpoint(
+                    [
+                        '/api/trees/' + encodeURIComponent(currentTreeId) + '/relationships',
+                        '/api/relationships'
+                    ],
+                    {
+                        tree_id: currentTreeId,
+                        parent_id: parentIds[i],
+                        child_id: relId,
+                        relation_type: 'child'
+                    }
+                );
+            }
+            return true;
+        }
     }
 
     return false;
+}
+
+async function linkExistingPerson() {
+    const selectEl = document.getElementById('existingPersonSelect');
+    const selectedId = normalizeId(selectEl ? selectEl.value : '');
+    const activeRel = pendingRelation || (
+        window.pendingRelativeRelation && (window.pendingRelativeTargetId || contextTargetPersonId)
+            ? {
+                type: String(window.pendingRelativeRelation).trim(),
+                targetId: normalizeId(window.pendingRelativeTargetId || contextTargetPersonId)
+            }
+            : null
+    );
+
+    if (!selectedId) {
+        alert('נא לבחור אדם קיים מהרשימה');
+        return;
+    }
+    if (!activeRel || !activeRel.type || !activeRel.targetId) {
+        alert('לא נבחר קשר לחיבור');
+        return;
+    }
+
+    await applyRelationBetween(activeRel.type, activeRel.targetId, selectedId);
+    resetPersonForm();
+    await loadTreeData();
+    if (typeof focusOnPersonCard === 'function') {
+        focusOnPersonCard(selectedId);
+    }
+}
+
+async function attachPendingRelation(newPersonId, relInfo) {
+    if (!relInfo || !relInfo.type || !relInfo.targetId || !currentTreeId) return false;
+    return await applyRelationBetween(relInfo.type, normalizeId(relInfo.targetId), normalizeId(newPersonId));
 }
 
 async function handleSavePerson() {
@@ -488,7 +642,14 @@ async function handleSavePerson() {
     if (addBtn) addBtn.disabled = true;
 
     try {
-        const activeRelation = pendingRelation ? Object.assign({}, pendingRelation) : null;
+        const activeRelation = pendingRelation
+            ? Object.assign({}, pendingRelation)
+            : (window.pendingRelativeRelation && (window.pendingRelativeTargetId || contextTargetPersonId)
+                ? {
+                    type: String(window.pendingRelativeRelation).trim(),
+                    targetId: normalizeId(window.pendingRelativeTargetId || contextTargetPersonId)
+                }
+                : null);
 
         if (window.editingPersonId) {
             const editId = normalizeId(window.editingPersonId);
@@ -519,7 +680,10 @@ async function handleSavePerson() {
 
             const createdId = normalizeId(created && (created.person_id ?? created.id));
             if (activeRelation && createdId) {
-                await attachPendingRelation(createdId, activeRelation);
+                const attached = await attachPendingRelation(createdId, activeRelation);
+                if (!attached) {
+                    alert('הרשומה נוצרה, אך הקשר לא חובר אוטומטית. בדקי את נתיב ה-API של קשרי זוגיות/הורות.');
+                }
             }
 
             resetPersonForm();
@@ -699,9 +863,7 @@ function bindAppEvents() {
         linkExistingBtn.dataset.bound = 'true';
         linkExistingBtn.addEventListener('click', async function (e) {
             e.preventDefault();
-            if (typeof linkExistingPerson === 'function') {
-                await linkExistingPerson();
-            }
+            await linkExistingPerson();
         });
     }
 
