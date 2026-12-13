@@ -14,6 +14,54 @@ function normalizeId(val) {
     return String(val).trim();
 }
 
+function resolveContextPersonId(explicitId) {
+    const direct = normalizeId(explicitId);
+    if (direct) return direct;
+
+    const candidates = [
+        window.contextMenuPersonId,
+        contextTargetPersonId,
+        window.contextTargetPersonId,
+        window.ctxPersonId,
+        window.selectedContextPersonId,
+        window.selectedPersonId,
+        window.currentPersonId
+    ];
+
+    for (let i = 0; i < candidates.length; i++) {
+        const val = normalizeId(candidates[i]);
+        if (val) return val;
+    }
+
+    const menu = document.getElementById('contextMenu');
+    if (menu && menu.dataset && normalizeId(menu.dataset.personId)) {
+        return normalizeId(menu.dataset.personId);
+    }
+
+    return '';
+}
+
+function setContextTargetPersonId(personId) {
+    const pid = normalizeId(personId);
+    if (!pid) return;
+    contextTargetPersonId = pid;
+    window.contextTargetPersonId = pid;
+    window.contextMenuPersonId = pid;
+    const menu = document.getElementById('contextMenu');
+    if (menu && menu.dataset) {
+        menu.dataset.personId = pid;
+    }
+}
+
+document.addEventListener('contextmenu', function (event) {
+    const card = event.target && event.target.closest ? event.target.closest('.node-card') : null;
+    if (!card) return;
+    const pid = normalizeId(card.getAttribute('data-person-id') || card.dataset.personId);
+    if (pid) {
+        setContextTargetPersonId(pid);
+    }
+}, true);
+
 function pickFirstDefined(obj, keys) {
     if (!obj || typeof obj !== 'object') return '';
     for (let i = 0; i < keys.length; i++) {
@@ -461,50 +509,59 @@ function startEditPerson(personId) {
 
 window.onRelativeAddModeStarted = function (info) {
     if (!info) return;
-    const tId = normalizeId(info.targetPersonId) || normalizeId(contextTargetPersonId);
+    const tId = resolveContextPersonId(info.targetPersonId);
     const rType = String(info.relType || '').trim();
     if (tId) {
-        contextTargetPersonId = tId;
-        window.contextTargetPersonId = tId;
+        setContextTargetPersonId(tId);
     }
     if (rType && tId) {
         pendingRelation = {
             type: rType,
             targetId: tId
         };
+        window.pendingRelativeRelation = rType;
+        window.pendingRelativeTargetId = tId;
     }
 };
 
-async function postFirstAvailableEndpoint(endpoints, payload) {
+async function postFirstAvailableEndpoint(endpoints, payloads) {
+    const payloadList = Array.isArray(payloads) ? payloads : [payloads];
     let lastErr = null;
+
     for (let i = 0; i < endpoints.length; i++) {
         const url = endpoints[i];
-        try {
-            const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            if (res.status === 404) {
-                lastErr = new Error('Endpoint not found: ' + url);
-                continue;
+        for (let j = 0; j < payloadList.length; j++) {
+            const bodyObj = payloadList[j];
+            try {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(bodyObj)
+                });
+                if (res.status === 404) {
+                    lastErr = new Error('Endpoint not found: ' + url);
+                    break;
+                }
+                const data = await res.json().catch(function () { return {}; });
+                if (!res.ok) {
+                    lastErr = new Error(data.error || ('שגיאה בשמירת הקשר (' + res.status + ')'));
+                    continue;
+                }
+                return data;
+            } catch (err) {
+                lastErr = err;
             }
-            const data = await res.json().catch(function () { return {}; });
-            if (!res.ok) {
-                throw new Error(data.error || ('שגיאה בשמירת הקשר (' + res.status + ')'));
-            }
-            return data;
-        } catch (err) {
-            lastErr = err;
         }
     }
+
     throw lastErr || new Error('לא נמצאה נקודת קצה תקינה לשמירת קשר');
 }
 
 async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
     const rType = String(relType || '').trim();
-    const targetId = normalizeId(targetPersonId);
+    const targetId = resolveContextPersonId(targetPersonId);
     const relId = normalizeId(relativePersonId);
+
     if (!currentTreeId || !rType || !targetId || !relId || targetId === relId) {
         return false;
     }
@@ -516,13 +573,22 @@ async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
                 '/api/trees/' + encodeURIComponent(currentTreeId) + '/unions',
                 '/api/unions'
             ],
-            {
-                tree_id: currentTreeId,
-                partner_1_id: targetId,
-                partner_2_id: relId,
-                union_status: status,
-                status: status
-            }
+            [
+                {
+                    tree_id: currentTreeId,
+                    partner_1_id: targetId,
+                    partner_2_id: relId,
+                    union_status: status,
+                    status: status
+                },
+                {
+                    tree_id: currentTreeId,
+                    person_1_id: targetId,
+                    person_2_id: relId,
+                    union_status: status,
+                    status: status
+                }
+            ]
         );
         return true;
     }
@@ -533,12 +599,14 @@ async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
                 '/api/trees/' + encodeURIComponent(currentTreeId) + '/relationships',
                 '/api/relationships'
             ],
-            {
-                tree_id: currentTreeId,
-                parent_id: relId,
-                child_id: targetId,
-                relation_type: rType
-            }
+            [
+                {
+                    tree_id: currentTreeId,
+                    parent_id: relId,
+                    child_id: targetId,
+                    relation_type: rType
+                }
+            ]
         );
         return true;
     }
@@ -549,12 +617,14 @@ async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
                 '/api/trees/' + encodeURIComponent(currentTreeId) + '/relationships',
                 '/api/relationships'
             ],
-            {
-                tree_id: currentTreeId,
-                parent_id: targetId,
-                child_id: relId,
-                relation_type: rType
-            }
+            [
+                {
+                    tree_id: currentTreeId,
+                    parent_id: targetId,
+                    child_id: relId,
+                    relation_type: rType
+                }
+            ]
         );
         return true;
     }
@@ -572,12 +642,14 @@ async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
                         '/api/trees/' + encodeURIComponent(currentTreeId) + '/relationships',
                         '/api/relationships'
                     ],
-                    {
-                        tree_id: currentTreeId,
-                        parent_id: parentIds[i],
-                        child_id: relId,
-                        relation_type: 'child'
-                    }
+                    [
+                        {
+                            tree_id: currentTreeId,
+                            parent_id: parentIds[i],
+                            child_id: relId,
+                            relation_type: 'child'
+                        }
+                    ]
                 );
             }
             return true;
@@ -587,17 +659,25 @@ async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
     return false;
 }
 
+function getCurrentPendingRelation() {
+    const resolvedTarget = resolveContextPersonId(
+        (pendingRelation && pendingRelation.targetId) || window.pendingRelativeTargetId
+    );
+    const resolvedType = String(
+        (pendingRelation && pendingRelation.type) || window.pendingRelativeRelation || ''
+    ).trim();
+
+    if (!resolvedType || !resolvedTarget) return null;
+    return {
+        type: resolvedType,
+        targetId: resolvedTarget
+    };
+}
+
 async function linkExistingPerson() {
     const selectEl = document.getElementById('existingPersonSelect');
     const selectedId = normalizeId(selectEl ? selectEl.value : '');
-    const activeRel = pendingRelation || (
-        window.pendingRelativeRelation && (window.pendingRelativeTargetId || contextTargetPersonId)
-            ? {
-                type: String(window.pendingRelativeRelation).trim(),
-                targetId: normalizeId(window.pendingRelativeTargetId || contextTargetPersonId)
-            }
-            : null
-    );
+    const activeRel = getCurrentPendingRelation();
 
     if (!selectedId) {
         alert('נא לבחור אדם קיים מהרשימה');
@@ -608,7 +688,12 @@ async function linkExistingPerson() {
         return;
     }
 
-    await applyRelationBetween(activeRel.type, activeRel.targetId, selectedId);
+    const attached = await applyRelationBetween(activeRel.type, activeRel.targetId, selectedId);
+    if (!attached) {
+        alert('לא הצלחתי לחבר את הקשר (' + activeRel.type + ') עבור רשומה #' + activeRel.targetId);
+        return;
+    }
+
     resetPersonForm();
     await loadTreeData();
     if (typeof focusOnPersonCard === 'function') {
@@ -642,14 +727,7 @@ async function handleSavePerson() {
     if (addBtn) addBtn.disabled = true;
 
     try {
-        const activeRelation = pendingRelation
-            ? Object.assign({}, pendingRelation)
-            : (window.pendingRelativeRelation && (window.pendingRelativeTargetId || contextTargetPersonId)
-                ? {
-                    type: String(window.pendingRelativeRelation).trim(),
-                    targetId: normalizeId(window.pendingRelativeTargetId || contextTargetPersonId)
-                }
-                : null);
+        const activeRelation = getCurrentPendingRelation();
 
         if (window.editingPersonId) {
             const editId = normalizeId(window.editingPersonId);
@@ -678,11 +756,19 @@ async function handleSavePerson() {
                 throw new Error(created.error || ('שגיאה בשמירת רשומה חדשה (' + res.status + ')'));
             }
 
-            const createdId = normalizeId(created && (created.person_id ?? created.id));
+            const createdId = normalizeId(
+                created && (
+                    created.person_id ??
+                    created.id ??
+                    (created.person && (created.person.person_id ?? created.person.id)) ??
+                    (created.individual && (created.individual.person_id ?? created.individual.id))
+                )
+            );
+
             if (activeRelation && createdId) {
                 const attached = await attachPendingRelation(createdId, activeRelation);
                 if (!attached) {
-                    alert('הרשומה נוצרה, אך הקשר לא חובר אוטומטית. בדקי את נתיב ה-API של קשרי זוגיות/הורות.');
+                    alert('הרשומה נוצרה, אך הקשר (' + activeRelation.type + ') לא נוצר אוטומטית.');
                 }
             }
 
