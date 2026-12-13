@@ -72,6 +72,23 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return '';
     }
 
+    // זיהוי זוגות שיש להם ילדים משותפים כדי לסמן עליהם נקודת פיצול לילדים
+    const unionsWithChildren = new Set();
+    Object.keys(parentsByChild || {}).forEach(function (childId) {
+        const cid = String(childId ?? '').trim();
+        if (!pos[cid]) return;
+        const pIds = Array.from(
+            new Set(
+                (parentsByChild[childId] || [])
+                    .map(function (pid) { return String(pid ?? '').trim(); })
+                    .filter(function (pid) { return Boolean(pos[pid]); })
+            )
+        ).sort();
+        if (pIds.length >= 2) {
+            unionsWithChildren.add(getUnionPairKey(pIds[0], pIds[1]));
+        }
+    });
+
     const unionLineMids = new Map();
     const drawnUnions = new Set();
 
@@ -85,14 +102,16 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         if (!p1 || !p2) return;
 
         const status = u.union_status || 'married';
-        const pairKey = getUnionPairKey(id1, id2) + '__' + status;
-        if (drawnUnions.has(pairKey)) return;
-        drawnUnions.add(pairKey);
+        const pairKey = getUnionPairKey(id1, id2);
+        const drawKey = pairKey + '__' + status;
+        if (drawnUnions.has(drawKey)) return;
+        drawnUnions.add(drawKey);
 
         const isDivorced = status === 'divorced';
-        const dashAttr = isDivorced ? ' stroke-dasharray="6,5"' : '';
+        const dashAttr = isDivorced ? ' stroke-dasharray="5,4"' : '';
         const strokeColor = isDivorced ? '#dc2626' : '#334155';
         const nodesAttr = escapeSvgAttr(id1 + ',' + id2);
+        const hasKids = unionsWithChildren.has(pairKey);
 
         const leftCard = p1.x < p2.x ? p1 : p2;
         const rightCard = p1.x < p2.x ? p2 : p1;
@@ -102,9 +121,11 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
 
         if (xEnd >= xStart) {
             const midX = (xStart + xEnd) / 2;
-            svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.3" opacity="0.95"' + dashAttr + ' />';
-            svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + yMid + '" r="3.4" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="1.9" />';
-            unionLineMids.set(getUnionPairKey(id1, id2), {
+            svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.2" opacity="0.95"' + dashAttr + ' />';
+            if (hasKids) {
+                svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + yMid + '" r="3.4" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="1.9" />';
+            }
+            unionLineMids.set(pairKey, {
                 x: midX,
                 y: yMid
             });
@@ -113,9 +134,11 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             const c1x = leftCard.x + cardW / 2;
             const c2x = rightCard.x + cardW / 2;
             const midX = (c1x + c2x) / 2;
-            svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.3" opacity="0.95"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + arcY + ' L ' + c2x + ' ' + arcY + ' L ' + c2x + ' ' + rightCard.y + '" />';
-            svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + arcY + '" r="3.4" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="1.9" />';
-            unionLineMids.set(getUnionPairKey(id1, id2), {
+            svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.2" opacity="0.95"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + arcY + ' L ' + c2x + ' ' + arcY + ' L ' + c2x + ' ' + rightCard.y + '" />';
+            if (hasKids) {
+                svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + arcY + '" r="3.4" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="1.9" />';
+            }
+            unionLineMids.set(pairKey, {
                 x: midX,
                 y: arcY
             });
@@ -323,9 +346,9 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     const cardW = 165;
     const cardH = 62;
-    const spouseGap = 44;
+    const spouseGap = 40;
     const siblingGap = 38;
-    const clusterGap = 88;
+    const clusterGap = 80;
     const rowHeight = 192;
     const topOffset = 24;
     const leftOffset = 28;
