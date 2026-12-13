@@ -7,10 +7,22 @@
         return Boolean(target.closest('#contextMenu'));
     }
 
-    function hideContextMenu(menu) {
+    function showMenuElement(menu) {
+        if (!menu) return;
+        menu.style.display = 'block';
+        menu.style.visibility = 'visible';
+        menu.style.opacity = '1';
+        menu.style.pointerEvents = 'auto';
+        menu.style.position = 'fixed';
+        menu.style.zIndex = '99999';
+        menu.classList.add('open', 'show', 'visible');
+    }
+
+    function hideMenuElement(menu) {
         if (!menu) return;
         menu.style.display = 'none';
         menu.style.visibility = 'hidden';
+        menu.style.pointerEvents = 'none';
         menu.classList.remove('open', 'show', 'visible', 'active');
     }
 
@@ -19,14 +31,11 @@
         isPositioning = true;
 
         try {
-            menu.style.position = 'fixed';
-            menu.style.zIndex = '99999';
+            showMenuElement(menu);
             menu.style.maxHeight = 'calc(100vh - 24px)';
             menu.style.overflowY = 'auto';
             menu.style.boxSizing = 'border-box';
-            menu.style.pointerEvents = 'auto';
 
-            menu.style.display = 'block';
             menu.style.visibility = 'hidden';
             menu.style.left = '0px';
             menu.style.top = '0px';
@@ -63,26 +72,35 @@
         }
     }
 
-    // מונע ממאזיני mousedown גלובליים לסגור את התפריט לפני שהקליק על הפריט מסתיים
     document.addEventListener(
-        'mousedown',
+        'contextmenu',
         function (event) {
-            const menu = document.getElementById('contextMenu');
-            if (!menu) return;
-
             if (isInsideContextMenu(event.target)) {
-                event.stopPropagation();
+                event.preventDefault();
                 return;
             }
 
-            if (event.button !== 2) {
-                hideContextMenu(menu);
-            }
+            const card = event.target && event.target.closest ? event.target.closest('.node-card') : null;
+            if (!card) return;
+
+            event.preventDefault();
+            const menu = document.getElementById('contextMenu');
+            if (!menu) return;
+
+            const x = event.clientX;
+            const y = event.clientY;
+
+            positionMenuOnce(menu, x, y);
+            setTimeout(function () {
+                const currentMenu = document.getElementById('contextMenu');
+                if (currentMenu) {
+                    positionMenuOnce(currentMenu, x, y);
+                }
+            }, 0);
         },
         true
     );
 
-    // מונע ממאזיני click גלובליים לבטל או לסגור את התפריט באמצע בחירת פריט
     document.addEventListener(
         'click',
         function (event) {
@@ -90,39 +108,16 @@
             if (!menu) return;
 
             if (isInsideContextMenu(event.target)) {
-                event.stopPropagation();
                 setTimeout(function () {
-                    hideContextMenu(menu);
-                }, 0);
+                    const currentMenu = document.getElementById('contextMenu');
+                    if (currentMenu) {
+                        hideMenuElement(currentMenu);
+                    }
+                }, 50);
                 return;
             }
 
-            hideContextMenu(menu);
-        },
-        true
-    );
-
-    document.addEventListener(
-        'contextmenu',
-        function (event) {
-            if (isInsideContextMenu(event.target)) {
-                event.preventDefault();
-                event.stopPropagation();
-                return;
-            }
-
-            const card = event.target && event.target.closest ? event.target.closest('.node-card') : null;
-            if (!card) return;
-
-            const menu = document.getElementById('contextMenu');
-            if (!menu) return;
-
-            const x = event.clientX;
-            const y = event.clientY;
-
-            setTimeout(function () {
-                positionMenuOnce(menu, x, y);
-            }, 0);
+            hideMenuElement(menu);
         },
         false
     );
@@ -130,7 +125,7 @@
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') {
             const menu = document.getElementById('contextMenu');
-            hideContextMenu(menu);
+            hideMenuElement(menu);
         }
     });
 })();
