@@ -72,22 +72,6 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         return '';
     }
 
-    const unionsWithChildren = new Set();
-    Object.keys(parentsByChild || {}).forEach(function (childId) {
-        const cid = String(childId ?? '').trim();
-        if (!pos[cid]) return;
-        const pIds = Array.from(
-            new Set(
-                (parentsByChild[childId] || [])
-                    .map(function (pid) { return String(pid ?? '').trim(); })
-                    .filter(function (pid) { return Boolean(pos[pid]); })
-            )
-        ).sort();
-        if (pIds.length >= 2) {
-            unionsWithChildren.add(getUnionPairKey(pIds[0], pIds[1]));
-        }
-    });
-
     const unionLineMids = new Map();
     const drawnUnions = new Set();
 
@@ -110,20 +94,21 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
         const dashAttr = isDivorced ? ' stroke-dasharray="6,5"' : '';
         const strokeColor = isDivorced ? '#dc2626' : '#334155';
         const nodesAttr = escapeSvgAttr(id1 + ',' + id2);
-        const hasKids = unionsWithChildren.has(pairKey);
 
         const leftCard = p1.x < p2.x ? p1 : p2;
         const rightCard = p1.x < p2.x ? p2 : p1;
         const yMid = leftCard.y + cardH / 2;
-        const xStart = leftCard.x + cardW;
-        const xEnd = rightCard.x;
+        const rawStartX = leftCard.x + cardW;
+        const rawEndX = rightCard.x;
 
-        if (xEnd >= xStart) {
-            const midX = (xStart + xEnd) / 2;
+        if (rawEndX >= rawStartX) {
+            const inset = Math.min(6, Math.max(0, (rawEndX - rawStartX) / 6));
+            const xStart = rawStartX + inset;
+            const xEnd = rawEndX - inset;
+            const midX = (rawStartX + rawEndX) / 2;
+
             svgLines += '<line class="tree-edge" data-nodes="' + nodesAttr + '" x1="' + xStart + '" y1="' + yMid + '" x2="' + xEnd + '" y2="' + yMid + '" stroke="' + strokeColor + '" stroke-width="2.2" opacity="0.95"' + dashAttr + ' />';
-            if (hasKids) {
-                svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + yMid + '" r="3.4" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="1.9" />';
-            }
+            svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + yMid + '" r="3.2" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="1.8" />';
             unionLineMids.set(pairKey, {
                 x: midX,
                 y: yMid
@@ -134,9 +119,7 @@ function renderTreeSvg(maxW, totalH, pos, cardW, cardH, unionsList, parentsByChi
             const c2x = rightCard.x + cardW / 2;
             const midX = (c1x + c2x) / 2;
             svgLines += '<path class="tree-edge" data-nodes="' + nodesAttr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2.2" opacity="0.95"' + dashAttr + ' d="M ' + c1x + ' ' + leftCard.y + ' L ' + c1x + ' ' + arcY + ' L ' + c2x + ' ' + arcY + ' L ' + c2x + ' ' + rightCard.y + '" />';
-            if (hasKids) {
-                svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + arcY + '" r="3.4" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="1.9" />';
-            }
+            svgLines += '<circle class="tree-edge" data-nodes="' + nodesAttr + '" cx="' + midX + '" cy="' + arcY + '" r="3.2" fill="#ffffff" stroke="' + strokeColor + '" stroke-width="1.8" />';
             unionLineMids.set(pairKey, {
                 x: midX,
                 y: arcY
@@ -338,7 +321,6 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         adj[u2].add(u1);
     });
 
-    // זיהוי רכיבים קשירים נפרדים (אשכולות/משפחות שאינן מחוברות זו לזו)
     const componentById = {};
     let compCounter = 0;
     Object.keys(adj).forEach(function (startId) {
@@ -371,9 +353,9 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     const cardW = 165;
     const cardH = 62;
-    const spouseGap = 54;
-    const siblingGap = 42;
-    const clusterGap = 135;
+    const spouseGap = 56;
+    const siblingGap = 44;
+    const clusterGap = 105;
     const rowHeight = 192;
     const topOffset = 24;
     const leftOffset = 28;
