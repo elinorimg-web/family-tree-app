@@ -61,7 +61,7 @@ function buildPersonCardHtml(person, x, y, cardW, cardH) {
         'onmouseenter="if (typeof highlightConnections === \'function\') highlightConnections(\'' + safePidJs + '\');" ' +
         'onmouseleave="if (typeof clearHighlights === \'function\') clearHighlights();" ' +
         'onclick="if (typeof showPersonDetails === \'function\') showPersonDetails(\'' + safePidJs + '\');" ' +
-        'oncontextmenu="if (typeof openContextMenu === \'function\') openContextMenu(event, \'' + safePidJs + '\');">' +
+        'oncontextmenu="event.preventDefault(); event.stopPropagation(); if (typeof openContextMenu === \'function\') openContextMenu(event, \'' + safePidJs + '\');">' +
         '<div class="node-name">' + escapeSvgAttr(displayName + suffix) + '</div>' +
         '</div>';
 }
