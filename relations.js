@@ -1,9 +1,10 @@
 /**
- * מחשב דורות (1-based) מלמעלה למטה:
- * - מי שאין לו הורים מתחיל בדור 1.
- * - כל ילד מקבל לפחות (דור ההורה הגבוה ביותר שלו + 1).
- * - בן/בת זוג ללא הורים מקבל את הדור של בן הזוג שלו, כך שאם מוסיפים הורה
- *   למישהו שהיה בדור 1, ההורה החדש יקבל דור 1 והילד (וכל צאצאיו) יעברו לדור 2 ומטה.
+ * חישוב דורות (1-based) ללא ערבוב דורות:
+ * 1. כל מי שאין לו הורים מתחיל בדור 1.
+ * 2. כל ילד מקבל לפחות (דור ההורה המקסימלי שלו + 1) — חד-כיווני מלמעלה למטה.
+ *    לכן הוספת הורה למי שהיה בדור 1 מעבירה את ההורה לדור 1 ואת הילד (וצאצאיו) לדור 2 ומטה.
+ * 3. רק לאחר שכל קשרי ההורה-ילד התייצבו, מי שאין לו הורים בכלל אבל יש לו בן/בת זוג
+ *    שכבר קיבל דור, יקבל את הדור של בן/בת הזוג (אם הדבר לא מפר הורה-ילד).
  */
 function computeExactGenerations(people, relationships, unionsList) {
     const list = Array.isArray(people) ? people : [];
@@ -45,18 +46,18 @@ function computeExactGenerations(people, relationships, unionsList) {
 
     const gen = new Map();
 
-    // שורשים ללא הורים מתחילים בדור 1
+    // שלב 1: כל מי שאין לו הורים מתחיל בדור 1
     allIds.forEach(function (id) {
         if (parentsOf.get(id).size === 0) {
             gen.set(id, 1);
         }
     });
 
-    const maxIterations = Math.max(25, allIds.length * 4);
-    for (let iter = 0; iter < maxIterations; iter++) {
+    // שלב 2: דחיפה חד-כיוונית מלמעלה למטה לפי הורים בלבד
+    const maxParentSteps = Math.max(30, allIds.length * 4);
+    for (let step = 0; step < maxParentSteps; step++) {
         let changed = false;
 
-        // 1. דחיפת דורות כלפי מטה: כל ילד חייב להיות לפחות (דור הורה מקסימלי + 1)
         allIds.forEach(function (id) {
             const pSet = parentsOf.get(id);
             if (!pSet || pSet.size === 0) return;
@@ -79,43 +80,67 @@ function computeExactGenerations(people, relationships, unionsList) {
             }
         });
 
-        // 2. סנכרון דור לבן/בת זוג שאין להם הורים משלהם
+        if (!changed) break;
+    }
+
+    // שלב 3: למי שאין הורים בכלל אבל יש לו בן/בת זוג עם דור, נתאים את הדור (תוך שמירה על הורה < ילד)
+    for (let sStep = 0; sStep < 10; sStep++) {
+        let sChanged = false;
+
         allIds.forEach(function (id) {
             if (parentsOf.get(id).size > 0) return;
             const sSet = spousesOf.get(id);
             if (!sSet || sSet.size === 0) return;
 
-            let targetSpouseGen = null;
+            let spouseGen = null;
             sSet.forEach(function (sid) {
                 const sg = gen.get(sid);
                 if (typeof sg === 'number' && sg >= 1) {
-                    if (targetSpouseGen === null || sg < targetSpouseGen) {
-                        targetSpouseGen = sg;
+                    if (spouseGen === null || sg < spouseGen) {
+                        spouseGen = sg;
                     }
                 }
             });
 
-            if (targetSpouseGen !== null) {
-                const currentGen = gen.get(id);
-                if (currentGen === undefined || currentGen !== targetSpouseGen) {
-                    gen.set(id, targetSpouseGen);
-                    changed = true;
+            if (spouseGen !== null && gen.get(id) !== spouseGen) {
+                gen.set(id, spouseGen);
+                sChanged = true;
+            }
+        });
+
+        // אם התאמת בן/בת זוג שינתה דור של הורה, נדחוף שוב ילדים כלפי מטה
+        allIds.forEach(function (id) {
+            const pSet = parentsOf.get(id);
+            if (!pSet || pSet.size === 0) return;
+
+            let maxParentGen = 0;
+            pSet.forEach(function (pid) {
+                const pg = gen.get(pid);
+                if (typeof pg === 'number' && pg > maxParentGen) {
+                    maxParentGen = pg;
+                }
+            });
+
+            if (maxParentGen > 0) {
+                const requiredChildGen = maxParentGen + 1;
+                if ((gen.get(id) ?? 1) < requiredChildGen) {
+                    gen.set(id, requiredChildGen);
+                    sChanged = true;
                 }
             }
         });
 
-        // 3. רשומות מנותקות שעדיין לא קיבלו דור מקבלות דור 1
-        allIds.forEach(function (id) {
-            if (gen.get(id) === undefined) {
-                gen.set(id, 1);
-                changed = true;
-            }
-        });
-
-        if (!changed) break;
+        if (!sChanged) break;
     }
 
-    // נרמול כך שהדור הנמוך ביותר בתרשים יהיה תמיד 1
+    // שלב 4: רשומות מנותקות לגמרי מקבלות דור 1
+    allIds.forEach(function (id) {
+        if (gen.get(id) === undefined) {
+            gen.set(id, 1);
+        }
+    });
+
+    // נרמול כך שהדור המינימלי תמיד יהיה 1
     let minFound = Infinity;
     gen.forEach(function (gVal) {
         if (typeof gVal === 'number' && gVal < minFound) {
@@ -126,8 +151,7 @@ function computeExactGenerations(people, relationships, unionsList) {
     const shift = Number.isFinite(minFound) && minFound < 1 ? (1 - minFound) : 0;
     const result = {};
     allIds.forEach(function (id) {
-        const val = (gen.get(id) ?? 1) + shift;
-        result[id] = Math.max(1, Math.floor(val));
+        result[id] = Math.max(1, Math.floor((gen.get(id) ?? 1) + shift));
     });
 
     return result;
