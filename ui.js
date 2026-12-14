@@ -86,9 +86,9 @@ function highlightConnections(personId) {
 
 function clearHighlights() {
     document.querySelectorAll('.tree-edge').forEach(function (el) {
-        el.style.opacity = '0.92';
-        const isSiblingBus = el.getAttribute('stroke') === '#2563eb' && Number(el.getAttribute('x2')) > Number(el.getAttribute('x1'));
-        el.setAttribute('stroke-width', isSiblingBus ? '2.5' : '2.2');
+        el.style.opacity = '0.9';
+        const baseW = Number(el.getAttribute('data-base-width') || '2');
+        el.setAttribute('stroke-width', String(baseW));
     });
 }
 
@@ -581,24 +581,52 @@ function computeExactGenerations(people, rels, unionsList) {
 
 window.computeExactGenerations = computeExactGenerations;
 
+function getCardPalette(p) {
+    const isDeceased = p && p.is_living === false;
+    const gender = p && p.gender ? String(p.gender).toLowerCase() : 'unknown';
+
+    if (gender === 'female') {
+        return {
+            bg: isDeceased ? '#fdf2f8' : '#fce7f3',
+            border: isDeceased ? '#db2777' : '#ec4899'
+        };
+    }
+    if (gender === 'male') {
+        return {
+            bg: isDeceased ? '#eff6ff' : '#dbeafe',
+            border: isDeceased ? '#2563eb' : '#3b82f6'
+        };
+    }
+    return {
+        bg: isDeceased ? '#f1f5f9' : '#f8fafc',
+        border: '#94a3b8'
+    };
+}
+
 function renderPersonCardHtml(p, genNum) {
     const pid = String(p.person_id ?? p.id ?? '').trim();
     const fullName = escapeSearchHtml(formatFullName(p));
     const genderClass = p.gender === 'female' ? 'female' : (p.gender === 'male' ? 'male' : 'unknown');
     const deceasedClass = p.is_living === false ? ' deceased' : '';
+    const palette = getCardPalette(p);
+
     const datesParts = [];
     if (p.birth_date_approx) datesParts.push('נ׳ ' + escapeSearchHtml(p.birth_date_approx));
     if (p.is_living === false && p.death_date_approx) datesParts.push('נפ׳ ' + escapeSearchHtml(p.death_date_approx));
-    const datesLine = datesParts.length ? '<div class="node-dates">' + datesParts.join(' · ') + '</div>' : '';
-    const occLine = p.occupation ? '<div class="node-occ">' + escapeSearchHtml(p.occupation) + '</div>' : '';
+    const datesLine = datesParts.length
+        ? '<div class="node-dates" style="font-size:11px; color:#334155; margin-top:3px;">' + datesParts.join(' · ') + '</div>'
+        : '';
+    const occLine = p.occupation
+        ? '<div class="node-occ" style="font-size:11px; color:#475569; margin-top:2px;">' + escapeSearchHtml(p.occupation) + '</div>'
+        : '';
 
     return '<div class="node-card ' + genderClass + deceasedClass + '" data-person-id="' + escapeSearchHtml(pid) + '" ' +
-        'style="position:relative; flex:0 0 auto; min-width:165px; max-width:220px; padding:24px 12px 10px 12px; border-radius:10px; border:1.5px solid #cbd5e1; background:#ffffff; box-sizing:border-box; text-align:center; cursor:pointer;" ' +
+        'style="position:relative; flex:0 0 auto; min-width:170px; max-width:225px; padding:10px 12px; border-radius:10px; border:1.5px solid ' + palette.border + '; background:' + palette.bg + '; box-sizing:border-box; text-align:center; cursor:pointer; box-shadow:0 1px 3px rgba(15,23,42,0.08);" ' +
         'oncontextmenu="event.preventDefault(); if (typeof setContextTargetPersonId === \'function\') setContextTargetPersonId(\'' + escapeSearchHtml(pid) + '\'); const m = document.getElementById(\'contextMenu\'); if (m) { m.style.display = \'block\'; m.style.left = event.pageX + \'px\'; m.style.top = event.pageY + \'px\'; }" ' +
         'onmouseenter="highlightConnections(\'' + escapeSearchHtml(pid) + '\')" ' +
         'onmouseleave="clearHighlights()">' +
-        '<div class="node-gen-tag" style="position:static; display:inline-block; margin-bottom:4px; font-size:11px; font-weight:700; color:#475569; background:#f1f5f9; padding:1px 7px; border-radius:999px;">דור ' + genNum + '</div>' +
-        '<div class="node-name" style="font-weight:700; font-size:14px; line-height:1.35; word-break:break-word;">' + fullName + '</div>' +
+        '<div class="node-gen-tag" style="position:static; display:inline-block; margin-bottom:4px; font-size:10px; font-weight:700; color:#475569; background:rgba(255,255,255,0.75); padding:1px 7px; border-radius:999px;">דור ' + genNum + '</div>' +
+        '<div class="node-name" style="font-weight:700; font-size:13.5px; line-height:1.35; color:#0f172a; word-break:break-word;">' + fullName + '</div>' +
         datesLine +
         occLine +
         '</div>';
@@ -653,9 +681,9 @@ function drawExactTree(peopleMap, relationships, unionsList) {
             return renderPersonCardHtml(p, g);
         }).join('');
 
-        rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:flex-start; gap:16px; margin-bottom:28px; width:max-content; min-width:100%;">' +
-            '<div class="gen-label" style="flex:0 0 78px; font-weight:700; color:#334155; background:#e2e8f0; padding:6px 10px; border-radius:8px; text-align:center; position:sticky; right:0; z-index:3;">דור ' + g + '</div>' +
-            '<div class="gen-nodes" style="display:flex; flex-wrap:nowrap; align-items:flex-start; gap:14px;">' + cardsHtml + '</div>' +
+        rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:flex-start; gap:16px; margin-bottom:32px; width:max-content; min-width:100%;">' +
+            '<div class="gen-label" style="flex:0 0 76px; font-weight:700; color:#334155; background:#e2e8f0; padding:6px 10px; border-radius:8px; text-align:center; position:sticky; right:0; z-index:3;">דור ' + g + '</div>' +
+            '<div class="gen-nodes" style="display:flex; flex-wrap:nowrap; align-items:flex-start; gap:16px;">' + cardsHtml + '</div>' +
             '</div>';
     }
 
@@ -665,13 +693,13 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         '</div>';
 
     requestAnimationFrame(function () {
-        drawTreeConnectorLines(workingMap, relationships || []);
+        drawTreeConnectorLines(workingMap, relationships || [], unionsList || []);
     });
 
     return html;
 }
 
-function drawTreeConnectorLines(peopleMap, relationships) {
+function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
     const wrapper = document.querySelector('#treeDiagram .tree-wrapper');
     const svg = document.querySelector('#treeDiagram .tree-edges-svg');
     if (!wrapper || !svg) return;
@@ -683,21 +711,36 @@ function drawTreeConnectorLines(peopleMap, relationships) {
     svg.setAttribute('height', String(wRect.height));
     svg.setAttribute('viewBox', '0 0 ' + wRect.width + ' ' + wRect.height);
 
-    const cardCenters = new Map();
+    const cardBoxes = new Map();
     wrapper.querySelectorAll('.node-card[data-person-id]').forEach(function (card) {
         const pid = String(card.getAttribute('data-person-id') || '').trim();
         const r = card.getBoundingClientRect();
-        cardCenters.set(pid, {
-            topX: r.left + r.width / 2 - wRect.left,
-            topY: r.top - wRect.top,
-            bottomX: r.left + r.width / 2 - wRect.left,
-            bottomY: r.bottom - wRect.top
+        cardBoxes.set(pid, {
+            left: r.left - wRect.left,
+            right: r.right - wRect.left,
+            top: r.top - wRect.top,
+            bottom: r.bottom - wRect.top,
+            centerX: r.left + r.width / 2 - wRect.left,
+            centerY: r.top + r.height / 2 - wRect.top
         });
     });
 
     let linesMarkup = '';
+
     (relationships || []).forEach(function (rel) {
         if (!rel) return;
         const pId = String(rel.parent_id ?? '').trim();
         const cId = String(rel.child_id ?? '').trim();
-        if (!peopleMap[pId] || !peopleMap[cId])
+        if (!peopleMap[pId] || !peopleMap[cId]) return;
+        const pBox = cardBoxes.get(pId);
+        const cBox = cardBoxes.get(cId);
+        if (!pBox || !cBox) return;
+
+        const midY = (pBox.bottom + cBox.top) / 2;
+        const d = 'M ' + pBox.centerX + ' ' + pBox.bottom +
+            ' L ' + pBox.centerX + ' ' + midY +
+            ' L ' + cBox.centerX + ' ' + midY +
+            ' L ' + cBox.centerX + ' ' + cBox.top;
+
+        linesMarkup += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(pId + ',' + cId) + '" ' +
+            '
