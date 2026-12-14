@@ -87,7 +87,6 @@ function initContextMenuDismiss() {
     document.addEventListener('click', function (e) {
         const menu = document.getElementById('contextMenu');
         if (!menu || menu.style.display === 'none') return;
-        // לא סוגרים אם הקליק בתוך התפריט עצמו (כדי שכפתורי מחיקה/פעולה יפעלו כרגיל) או על כרטיס דמות
         if (menu.contains(e.target) || e.target.closest('.node-card')) {
             return;
         }
@@ -173,10 +172,10 @@ function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
     });
     (unionsList || []).forEach(function (u) {
         if (!u) return;
-        const u1 = String(u.partner_1_id ?? '').trim();
-        const u2 = String(u.partner_2_id ?? '').trim();
-        if (u1 === rootStr) keep.add(u2);
-        if (u2 === rootStr) keep.add(u1);
+        const u1 = String(u.partner_1_id ?? u.partner1_id ?? '').trim();
+        const u2 = String(u.partner_2_id ?? u.partner2_id ?? '').trim();
+        if (u1 === rootStr && u2) keep.add(u2);
+        if (u2 === rootStr && u1) keep.add(u1);
     });
     let added = true;
     while (added) {
@@ -189,10 +188,10 @@ function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
         });
         (unionsList || []).forEach(function (u) {
             if (!u) return;
-            const u1 = String(u.partner_1_id ?? '').trim();
-            const u2 = String(u.partner_2_id ?? '').trim();
-            if (keep.has(u1) && !keep.has(u2)) { keep.add(u2); added = true; }
-            if (keep.has(u2) && !keep.has(u1)) { keep.add(u1); added = true; }
+            const u1 = String(u.partner_1_id ?? u.partner1_id ?? '').trim();
+            const u2 = String(u.partner_2_id ?? u.partner2_id ?? '').trim();
+            if (keep.has(u1) && u2 && !keep.has(u2)) { keep.add(u2); added = true; }
+            if (keep.has(u2) && u1 && !keep.has(u1)) { keep.add(u1); added = true; }
         });
     }
     const subMap = {};
@@ -442,8 +441,8 @@ function computeExactGenerations(people, rels, unionsList) {
 
         unions.forEach(function (u) {
             if (!u) return;
-            const u1 = String(u.partner_1_id ?? '').trim();
-            const u2 = String(u.partner_2_id ?? '').trim();
+            const u1 = String(u.partner_1_id ?? u.partner1_id ?? '').trim();
+            const u2 = String(u.partner_2_id ?? u.partner2_id ?? '').trim();
             if (!gen[u1] || !gen[u2]) return;
             if (!hasManualGenValue(personById[u2]) && gen[u2] !== gen[u1]) {
                 gen[u2] = gen[u1];
@@ -502,8 +501,8 @@ function orderRowStrictGenerations(rowPeople, relationships, unionsList, prevRow
     const spouseOf = new Map();
     (unionsList || []).forEach(function (u) {
         if (!u) return;
-        const u1 = String(u.partner_1_id ?? '').trim();
-        const u2 = String(u.partner_2_id ?? '').trim();
+        const u1 = String(u.partner_1_id ?? u.partner1_id ?? '').trim();
+        const u2 = String(u.partner_2_id ?? u.partner2_id ?? '').trim();
         if (byId.has(u1) && byId.has(u2) && u1 !== u2) {
             if (!spouseOf.has(u1)) spouseOf.set(u1, u2);
             if (!spouseOf.has(u2)) spouseOf.set(u2, u1);
@@ -646,6 +645,7 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
     let lines = '';
     const seenPairs = new Set();
 
+    // קווים בין בני זוג - תמיד מצייר אם שניהם קיימים ב-DOM וב-peopleMap
     (unionsList || []).forEach(function (u) {
         if (!u) return;
         const u1 = String(u.partner_1_id ?? u.partner1_id ?? '').trim();
@@ -657,18 +657,24 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
 
         const b1 = boxes.get(u1), b2 = boxes.get(u2);
         if (!b1 || !b2) return;
+
         const left = b1.cx <= b2.cx ? b1 : b2;
         const right = b1.cx <= b2.cx ? b2 : b1;
-        const gap = right.left - left.right;
-        const sameRow = Math.abs(left.cy - right.cy) < 40;
-
-        if (!sameRow || gap < -4 || gap > 220) return;
-
         const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
-        const y = (left.cy + right.cy) / 2;
-        lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.2" data-base-opacity="0.9" ' +
-            'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
-            'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2.2"' + (isDiv ? ' stroke-dasharray="4,3"' : '') + ' style="opacity:0.9;" />';
+        const y1 = left.cy;
+        const y2 = right.cy;
+
+        if (Math.abs(y1 - y2) < 35) {
+            const y = (y1 + y2) / 2;
+            lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.4" data-base-opacity="0.95" ' +
+                'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
+                'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2.4"' + (isDiv ? ' stroke-dasharray="4,3"' : '') + ' style="opacity:0.95;" />';
+        } else {
+            const midX = (left.right + right.left) / 2;
+            lines += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.4" data-base-opacity="0.95" ' +
+                'd="M ' + left.right + ' ' + y1 + ' L ' + midX + ' ' + y1 + ' L ' + midX + ' ' + y2 + ' L ' + right.left + ' ' + y2 + '" ' +
+                'fill="none" stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2.4"' + (isDiv ? ' stroke-dasharray="4,3"' : '') + ' style="opacity:0.95;" />';
+        }
     });
 
     const seenRels = new Set();
