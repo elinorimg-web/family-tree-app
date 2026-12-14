@@ -1,10 +1,11 @@
 /**
- * חישוב דורות (1-based):
- * 1. מכבד manual_gen אם הוגדר לרשומה.
- * 2. שורשים (ללא הורים) מתחילים בדור 1, וכל ילד מקבל לפחות (דור ההורה הגבוה ביותר שלו + 1).
- * 3. אם לילד יש דור > 1 ולהורה שלו (ללא הורים משלו וללא manual_gen) דור נמוך מ-(דור הילד - 1),
- *    ממקמים את ההורה ב-(דור הילד - 1) (למשל דור 6 עבור ילד בדור 7).
- * 4. בני זוג ללא הורים משלהם וללא manual_gen מסתנכרנים עם בן/בת הזוג.
+ * חישוב דורות (1-based) יציב ועקבי:
+ * 1. מכבד manual_gen (דור ידני 1..25) אם הוגדר לרשומה.
+ * 2. שורשים ללא הורים מתחילים בדור 1, וכל ילד ללא manual_gen מקבל לפחות (דור ההורה הגבוה ביותר שלו + 1).
+ * 3. אם לילד יש דור > 1 ולהורה שלו (ללא manual_gen) דור גבוה מ-(דור הילד - 1),
+ *    ממקמים את ההורה ב-(דור הילד - 1) (למשל דור 6 עבור הורה של דמות בדור 7).
+ * 4. בני זוג ללא manual_gen מסתנכרנים עם בן/בת הזוג כשאין להם קשר הורה-ילד סותר.
+ * 5. בסיום מבטיח שכל הדורות הם מספרים שלמים מ-1 ומעלה.
  */
 function computeExactGenerations(people, relationships, unionsList) {
     const list = Array.isArray(people) ? people : [];
@@ -17,7 +18,7 @@ function computeExactGenerations(people, relationships, unionsList) {
     list.forEach(function (p) {
         if (!p) return;
         const pid = String(p.person_id ?? p.id ?? '').trim();
-        if (!pid) return;
+        if (!pid || personById.has(pid)) return;
         personById.set(pid, p);
         allIds.push(pid);
     });
@@ -62,55 +63,19 @@ function computeExactGenerations(people, relationships, unionsList) {
     }
 
     const gen = new Map();
-    const anchoredParents = new Set();
-
     allIds.forEach(function (id) {
         const manual = getManualGen(id);
-        if (manual !== null) {
-            gen.set(id, manual);
-        } else {
-            gen.set(id, 1);
-        }
+        gen.set(id, manual !== null ? manual : 1);
     });
 
-    const maxSteps = Math.max(50, allIds.length * 6);
+    const maxSteps = Math.max(60, allIds.length * 8);
     for (let step = 0; step < maxSteps; step++) {
         let changed = false;
 
-        // 1. מיקום הורה (ללא הורים משלו וללא manual_gen) בדור (דור הילד - 1) כאשר הילד בדור > 1
+        // א. דחיפת ילדים כלפי מטה לפי דור ההורה הגבוה ביותר
         allIds.forEach(function (childId) {
-            const cg = gen.get(childId);
-            if (typeof cg !== 'number' || cg <= 1) return;
-
+            if (getManualGen(childId) !== null) return;
             const pSet = parentsOf.get(childId);
-            if (!pSet || pSet.size === 0) return;
-
-            const desiredParentGen = cg - 1;
-            pSet.forEach(function (pid) {
-                if (getManualGen(pid) !== null) return;
-                if (parentsOf.get(pid).size === 0) {
-                    const currentPg = gen.get(pid);
-                    if (currentPg !== desiredParentGen) {
-                        gen.set(pid, desiredParentGen);
-                        anchoredParents.add(pid);
-                        changed = true;
-                    }
-                    spousesOf.get(pid).forEach(function (sid) {
-                        if (getManualGen(sid) !== null) return;
-                        if (parentsOf.get(sid).size === 0 && gen.get(sid) !== desiredParentGen) {
-                            gen.set(sid, desiredParentGen);
-                            anchoredParents.add(sid);
-                            changed = true;
-                        }
-                    });
-                }
-            });
-        });
-
-        // 2. דחיפת ילדים כלפי מטה לפי הורים (אם אין לילד manual_gen)
-        allIds.forEach(function (id) {
-            if (getManualGen(id) !== null) return;
-            const pSet = parentsOf.get(id);
             if (!pSet || pSet.size === 0) return;
 
             let maxParentGen = 0;
@@ -122,32 +87,54 @@ function computeExactGenerations(people, relationships, unionsList) {
             });
 
             if (maxParentGen > 0) {
-                const requiredChildGen = Math.min(25, maxParentGen + 1);
-                const currentGen = gen.get(id) ?? 1;
-                if (currentGen < requiredChildGen) {
-                    gen.set(id, requiredChildGen);
+                const requiredChildGen = Math.max(1, Math.min(25, maxParentGen + 1));
+                const currentChildGen = gen.get(childId) ?? 1;
+                if (currentChildGen < requiredChildGen) {
+                    gen.set(childId, requiredChildGen);
                     changed = true;
                 }
             }
         });
 
-        // 3. סנכרון בני זוג שאין להם הורים משלהם ואין להם manual_gen
+        // ב. יישור הורה (ללא manual_gen וללא הורים משלו) ל-(דור הילד - 1) כשהילד בדור > 1
+        allIds.forEach(function (childId) {
+            const cg = gen.get(childId);
+            if (typeof cg !== 'number' || cg <= 1) return;
+
+            const pSet = parentsOf.get(childId);
+            if (!pSet || pSet.size === 0) return;
+
+            const targetParentGen = Math.max(1, Math.min(25, cg - 1));
+            pSet.forEach(function (pid) {
+                if (getManualGen(pid) !== null) return;
+                if (parentsOf.get(pid).size > 0) return;
+
+                const currentPg = gen.get(pid) ?? 1;
+                if (currentPg !== targetParentGen) {
+                    gen.set(pid, targetParentGen);
+                    changed = true;
+                }
+            });
+        });
+
+        // ג. סנכרון בני זוג ללא הורים משלהם וללא manual_gen
         allIds.forEach(function (id) {
             if (getManualGen(id) !== null) return;
-            if (parentsOf.get(id).size > 0 || anchoredParents.has(id)) return;
+            if (parentsOf.get(id).size > 0) return;
+
             const sSet = spousesOf.get(id);
             if (!sSet || sSet.size === 0) return;
 
-            let highestSpouseGen = gen.get(id) ?? 1;
+            let bestSpouseGen = gen.get(id) ?? 1;
             sSet.forEach(function (sid) {
                 const sg = gen.get(sid);
-                if (typeof sg === 'number' && sg > highestSpouseGen) {
-                    highestSpouseGen = sg;
+                if (typeof sg === 'number' && sg > bestSpouseGen) {
+                    bestSpouseGen = sg;
                 }
             });
 
-            if (highestSpouseGen > (gen.get(id) ?? 1)) {
-                gen.set(id, highestSpouseGen);
+            if (bestSpouseGen > (gen.get(id) ?? 1)) {
+                gen.set(id, bestSpouseGen);
                 changed = true;
             }
         });
