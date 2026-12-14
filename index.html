@@ -31,7 +31,7 @@
                 <h2 id="formTitle">2. הוספת אדם לאילן</h2>
 
                 <div id="quickRelationBox" class="quick-relation-box">
-                    <strong>👥 חיבור לקרוב/ת משפחה קיים באילן (אופציונלי):</strong>
+                    <strong>👥 חיבור דמות חדשה לקרוב/ת משפחה קיים באילן (אופציונלי):</strong>
                     <div class="quick-relation-row">
                         <select id="quickRelationType">
                             <option value="">-- ללא קשר (דמות עצמאית) --</option>
@@ -48,6 +48,31 @@
                         <select id="quickRelationTargetSelect">
                             <option value="">-- בחרי דמות קיימת באילן --</option>
                         </select>
+                    </div>
+                </div>
+
+                <div id="directLinkBetweenExistingBox" class="quick-relation-box" style="background:#f0fdf4; border-color:#86efac;">
+                    <strong>🔗 חיבור ישיר בין שתי דמויות שכבר קיימות באילן:</strong>
+                    <div class="quick-relation-row" style="align-items:center;">
+                        <select id="directLinkSourceSelect" style="flex:1; min-width:190px;">
+                            <option value="">-- דמות ראשונה (הדמות החדשה/הקרובה) --</option>
+                        </select>
+                        <select id="directLinkRelationType" style="min-width:195px; flex:0 1 220px;">
+                            <option value="">-- בחרי קירבה --</option>
+                            <option value="father">👨 הוא האבא של</option>
+                            <option value="mother">👩 היא האמא של</option>
+                            <option value="spouse_married">💍 בן/בת זוג (נשואים) של</option>
+                            <option value="spouse_divorced">💔 גרוש/ה של</option>
+                            <option value="brother">👦 אח של</option>
+                            <option value="sister">👧 אחות של</option>
+                            <option value="son">👶 בן של</option>
+                            <option value="daughter">👧 בת של</option>
+                            <option value="child">👶 ילד/ה של</option>
+                        </select>
+                        <select id="directLinkTargetSelect" style="flex:1; min-width:190px;">
+                            <option value="">-- דמות שנייה (היעד באילן) --</option>
+                        </select>
+                        <button id="btnConnectTwoExisting" type="button" style="background:#16a34a;">🔗 חבר בין השניים</button>
                     </div>
                 </div>
 
