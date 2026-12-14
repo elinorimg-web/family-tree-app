@@ -1,18 +1,26 @@
 /**
  * חישוב דורות (1-based):
- * 1. שורשים (ללא הורים) מתחילים בדור 1, וכל ילד מקבל לפחות (דור ההורה הגבוה ביותר שלו + 1).
- * 2. אם לילד יש דור > 1 ולהורה שלו (ללא הורים משלו) דור נמוך מ-(דור הילד - 1),
- *    ממקמים את ההורה ב-(דור הילד - 1) (למשל דור 6 עבור ילד בדור 7) ושומרים על דור הילד.
- * 3. בני זוג ללא הורים משלהם מסתנכרנים עם בן/בת הזוג.
+ * 1. מכבד manual_gen אם הוגדר לרשומה.
+ * 2. שורשים (ללא הורים) מתחילים בדור 1, וכל ילד מקבל לפחות (דור ההורה הגבוה ביותר שלו + 1).
+ * 3. אם לילד יש דור > 1 ולהורה שלו (ללא הורים משלו וללא manual_gen) דור נמוך מ-(דור הילד - 1),
+ *    ממקמים את ההורה ב-(דור הילד - 1) (למשל דור 6 עבור ילד בדור 7).
+ * 4. בני זוג ללא הורים משלהם וללא manual_gen מסתנכרנים עם בן/בת הזוג.
  */
 function computeExactGenerations(people, relationships, unionsList) {
     const list = Array.isArray(people) ? people : [];
     const rels = Array.isArray(relationships) ? relationships : [];
     const unions = Array.isArray(unionsList) ? unionsList : [];
 
-    const allIds = list
-        .map(function (p) { return String(p?.person_id ?? p?.id ?? '').trim(); })
-        .filter(Boolean);
+    const personById = new Map();
+    const allIds = [];
+
+    list.forEach(function (p) {
+        if (!p) return;
+        const pid = String(p.person_id ?? p.id ?? '').trim();
+        if (!pid) return;
+        personById.set(pid, p);
+        allIds.push(pid);
+    });
 
     const idSet = new Set(allIds);
     const parentsOf = new Map();
@@ -43,18 +51,33 @@ function computeExactGenerations(people, relationships, unionsList) {
         spousesOf.get(u2).add(u1);
     });
 
+    function getManualGen(id) {
+        const p = personById.get(id);
+        if (!p) return null;
+        const raw = p.manual_gen;
+        if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+        const num = Number(raw);
+        if (!Number.isFinite(num)) return null;
+        return Math.max(1, Math.min(25, Math.floor(num)));
+    }
+
     const gen = new Map();
     const anchoredParents = new Set();
 
     allIds.forEach(function (id) {
-        gen.set(id, parentsOf.get(id).size === 0 ? 1 : 2);
+        const manual = getManualGen(id);
+        if (manual !== null) {
+            gen.set(id, manual);
+        } else {
+            gen.set(id, 1);
+        }
     });
 
     const maxSteps = Math.max(50, allIds.length * 6);
     for (let step = 0; step < maxSteps; step++) {
         let changed = false;
 
-        // 1. מיקום הורה (ללא הורים משלו) בדור (דור הילד - 1) כאשר הילד בדור > 1
+        // 1. מיקום הורה (ללא הורים משלו וללא manual_gen) בדור (דור הילד - 1) כאשר הילד בדור > 1
         allIds.forEach(function (childId) {
             const cg = gen.get(childId);
             if (typeof cg !== 'number' || cg <= 1) return;
@@ -64,6 +87,7 @@ function computeExactGenerations(people, relationships, unionsList) {
 
             const desiredParentGen = cg - 1;
             pSet.forEach(function (pid) {
+                if (getManualGen(pid) !== null) return;
                 if (parentsOf.get(pid).size === 0) {
                     const currentPg = gen.get(pid);
                     if (currentPg !== desiredParentGen) {
@@ -72,6 +96,7 @@ function computeExactGenerations(people, relationships, unionsList) {
                         changed = true;
                     }
                     spousesOf.get(pid).forEach(function (sid) {
+                        if (getManualGen(sid) !== null) return;
                         if (parentsOf.get(sid).size === 0 && gen.get(sid) !== desiredParentGen) {
                             gen.set(sid, desiredParentGen);
                             anchoredParents.add(sid);
@@ -82,8 +107,9 @@ function computeExactGenerations(people, relationships, unionsList) {
             });
         });
 
-        // 2. דחיפת ילדים כלפי מטה לפי הורים (מבלי לדרוס הורה שעוגן מעל ילד קיים)
+        // 2. דחיפת ילדים כלפי מטה לפי הורים (אם אין לילד manual_gen)
         allIds.forEach(function (id) {
+            if (getManualGen(id) !== null) return;
             const pSet = parentsOf.get(id);
             if (!pSet || pSet.size === 0) return;
 
@@ -96,7 +122,7 @@ function computeExactGenerations(people, relationships, unionsList) {
             });
 
             if (maxParentGen > 0) {
-                const requiredChildGen = maxParentGen + 1;
+                const requiredChildGen = Math.min(25, maxParentGen + 1);
                 const currentGen = gen.get(id) ?? 1;
                 if (currentGen < requiredChildGen) {
                     gen.set(id, requiredChildGen);
@@ -105,8 +131,9 @@ function computeExactGenerations(people, relationships, unionsList) {
             }
         });
 
-        // 3. סנכרון בני זוג שאין להם הורים משלהם
+        // 3. סנכרון בני זוג שאין להם הורים משלהם ואין להם manual_gen
         allIds.forEach(function (id) {
+            if (getManualGen(id) !== null) return;
             if (parentsOf.get(id).size > 0 || anchoredParents.has(id)) return;
             const sSet = spousesOf.get(id);
             if (!sSet || sSet.size === 0) return;
@@ -128,23 +155,16 @@ function computeExactGenerations(people, relationships, unionsList) {
         if (!changed) break;
     }
 
-    let minFound = Infinity;
-    allIds.forEach(function (id) {
-        const gVal = gen.get(id);
-        if (typeof gVal === 'number' && gVal < minFound) {
-            minFound = gVal;
-        }
-    });
-
-    const shift = Number.isFinite(minFound) && minFound < 1 ? (1 - minFound) : 0;
     const result = {};
     allIds.forEach(function (id) {
-        const val = (gen.get(id) ?? 1) + shift;
-        result[id] = Math.max(1, Math.floor(val));
+        const val = gen.get(id) ?? 1;
+        result[id] = Math.max(1, Math.min(25, Math.floor(val)));
     });
 
     return result;
 }
+
+window.computeExactGenerations = computeExactGenerations;
 
 (function initRelativeAddController() {
     function getActiveContextPersonId() {
