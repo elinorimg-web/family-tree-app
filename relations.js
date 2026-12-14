@@ -2,10 +2,10 @@
  * חישוב דורות (1-based) יציב ועקבי:
  * 1. מכבד manual_gen (דור ידני 1..25) אם הוגדר לרשומה.
  * 2. שורשים ללא הורים מתחילים בדור 1, וכל ילד ללא manual_gen מקבל לפחות (דור ההורה הגבוה ביותר שלו + 1).
- * 3. אם לילד יש דור > 1 ולהורה שלו (ללא manual_gen) דור גבוה מ-(דור הילד - 1),
+ * 3. אם לילד יש דור > 1 ולהורה שלו (ללא manual_gen וללא הורים משלו) דור נמוך מ-(דור הילד - 1),
  *    ממקמים את ההורה ב-(דור הילד - 1) (למשל דור 6 עבור הורה של דמות בדור 7).
- * 4. בני זוג ללא manual_gen מסתנכרנים עם בן/בת הזוג כשאין להם קשר הורה-ילד סותר.
- * 5. בסיום מבטיח שכל הדורות הם מספרים שלמים מ-1 ומעלה.
+ * 4. אחים ואחיות (חולקים הורה משותף) ללא manual_gen מסתנכרנים לדור הגבוה ביניהם (למשל אחות לדמות בדור 7 תקבל דור 7).
+ * 5. בני זוג ללא manual_gen וללא הורים משלהם מסתנכרנים עם בן/בת הזוג.
  */
 function computeExactGenerations(people, relationships, unionsList) {
     const list = Array.isArray(people) ? people : [];
@@ -26,11 +26,13 @@ function computeExactGenerations(people, relationships, unionsList) {
     const idSet = new Set(allIds);
     const parentsOf = new Map();
     const childrenOf = new Map();
+    const siblingsOf = new Map();
     const spousesOf = new Map();
 
     allIds.forEach(function (id) {
         parentsOf.set(id, new Set());
         childrenOf.set(id, new Set());
+        siblingsOf.set(id, new Set());
         spousesOf.set(id, new Set());
     });
 
@@ -41,6 +43,19 @@ function computeExactGenerations(people, relationships, unionsList) {
         if (!idSet.has(pId) || !idSet.has(cId) || pId === cId) return;
         parentsOf.get(cId).add(pId);
         childrenOf.get(pId).add(cId);
+    });
+
+    // יצירת קשרי אחאות בין כל ילדים שחולקים לפחות הורה משותף אחד
+    childrenOf.forEach(function (kidsSet) {
+        const kids = Array.from(kidsSet);
+        for (let i = 0; i < kids.length; i++) {
+            for (let j = i + 1; j < kids.length; j++) {
+                const a = kids[i];
+                const b = kids[j];
+                siblingsOf.get(a).add(b);
+                siblingsOf.get(b).add(a);
+            }
+        }
     });
 
     unions.forEach(function (u) {
@@ -68,11 +83,11 @@ function computeExactGenerations(people, relationships, unionsList) {
         gen.set(id, manual !== null ? manual : 1);
     });
 
-    const maxSteps = Math.max(60, allIds.length * 8);
+    const maxSteps = Math.max(80, allIds.length * 10);
     for (let step = 0; step < maxSteps; step++) {
         let changed = false;
 
-        // א. דחיפת ילדים כלפי מטה לפי דור ההורה הגבוה ביותר
+        // 1. דחיפת ילדים כלפי מטה לפי דור ההורה הגבוה ביותר
         allIds.forEach(function (childId) {
             if (getManualGen(childId) !== null) return;
             const pSet = parentsOf.get(childId);
@@ -96,7 +111,7 @@ function computeExactGenerations(people, relationships, unionsList) {
             }
         });
 
-        // ב. יישור הורה (ללא manual_gen וללא הורים משלו) ל-(דור הילד - 1) כשהילד בדור > 1
+        // 2. יישור הורה (ללא manual_gen וללא הורים משלו) ל-(דור הילד - 1) כשהילד בדור > 1
         allIds.forEach(function (childId) {
             const cg = gen.get(childId);
             if (typeof cg !== 'number' || cg <= 1) return;
@@ -117,7 +132,27 @@ function computeExactGenerations(people, relationships, unionsList) {
             });
         });
 
-        // ג. סנכרון בני זוג ללא הורים משלהם וללא manual_gen
+        // 3. סנכרון אחים ואחיות ללא manual_gen לדור הגבוה ביניהם
+        allIds.forEach(function (id) {
+            if (getManualGen(id) !== null) return;
+            const sibSet = siblingsOf.get(id);
+            if (!sibSet || sibSet.size === 0) return;
+
+            let highestSibGen = gen.get(id) ?? 1;
+            sibSet.forEach(function (sibId) {
+                const sg = gen.get(sibId);
+                if (typeof sg === 'number' && sg > highestSibGen) {
+                    highestSibGen = sg;
+                }
+            });
+
+            if (highestSibGen > (gen.get(id) ?? 1)) {
+                gen.set(id, highestSibGen);
+                changed = true;
+            }
+        });
+
+        // 4. סנכרון בני זוג ללא הורים משלהם וללא manual_gen
         allIds.forEach(function (id) {
             if (getManualGen(id) !== null) return;
             if (parentsOf.get(id).size > 0) return;
