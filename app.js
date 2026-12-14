@@ -364,6 +364,64 @@ async function deleteCurrentTree() {
     }
 }
 
+function populateQuickRelationSelectors(selectedRelType, selectedTargetId) {
+    const typeSelect = document.getElementById('quickRelationType');
+    const targetSelect = document.getElementById('quickRelationTargetSelect');
+    const quickBox = document.getElementById('quickRelationBox');
+
+    if (quickBox) {
+        quickBox.style.display = window.editingPersonId ? 'none' : 'block';
+    }
+
+    if (targetSelect) {
+        const prevVal = selectedTargetId !== undefined ? normalizeId(selectedTargetId) : normalizeId(targetSelect.value);
+        targetSelect.innerHTML = '<option value="">-- בחרי דמות קיימת באילן --</option>';
+
+        const peopleList = Object.values(currentPeopleMap || {})
+            .filter(function (p) { return p && normalizeId(p.person_id ?? p.id); })
+            .sort(function (a, b) {
+                const nameA = typeof formatFullName === 'function'
+                    ? formatFullName(a)
+                    : ([a.first_name, a.last_name].filter(Boolean).join(' ').trim() || String(a.person_id ?? a.id));
+                const nameB = typeof formatFullName === 'function'
+                    ? formatFullName(b)
+                    : ([b.first_name, b.last_name].filter(Boolean).join(' ').trim() || String(b.person_id ?? b.id));
+                return String(nameA).localeCompare(String(nameB), 'he');
+            });
+
+        peopleList.forEach(function (p) {
+            const pid = normalizeId(p.person_id ?? p.id);
+            const label = typeof formatFullName === 'function'
+                ? formatFullName(p)
+                : ([p.first_name, p.last_name].filter(Boolean).join(' ').trim() || ('רשומה #' + pid));
+            const opt = document.createElement('option');
+            opt.value = pid;
+            opt.textContent = label + ' (#' + pid + ')';
+            targetSelect.appendChild(opt);
+        });
+
+        if (prevVal && currentPeopleMap && currentPeopleMap[prevVal]) {
+            targetSelect.value = prevVal;
+        }
+    }
+
+    if (typeSelect && selectedRelType !== undefined) {
+        typeSelect.value = String(selectedRelType || '').trim();
+    }
+}
+
+function applyGenderFromRelationType(relType) {
+    const genderSelect = document.getElementById('gender');
+    if (!genderSelect) return;
+    if (relType === 'father' || relType === 'brother' || relType === 'son') {
+        genderSelect.value = 'male';
+    } else if (relType === 'mother' || relType === 'sister' || relType === 'daughter') {
+        genderSelect.value = 'female';
+    } else if (relType === 'child') {
+        genderSelect.value = 'unknown';
+    }
+}
+
 function getPersonFormPayload() {
     const firstName = (document.getElementById('firstName')?.value || '').trim();
     const lastName = (document.getElementById('lastName')?.value || '').trim();
@@ -433,6 +491,11 @@ function resetPersonForm() {
     const existingBox = document.getElementById('existingPersonBox');
     if (existingBox) existingBox.style.display = 'none';
 
+    const quickTypeEl = document.getElementById('quickRelationType');
+    if (quickTypeEl) quickTypeEl.value = '';
+    const quickTargetEl = document.getElementById('quickRelationTargetSelect');
+    if (quickTargetEl) quickTargetEl.value = '';
+
     const formTitle = document.getElementById('formTitle');
     if (formTitle) formTitle.textContent = '2. הוספת אדם לאילן';
 
@@ -447,6 +510,8 @@ function resetPersonForm() {
 
     const delEditBtn = document.getElementById('btnDeleteEditingPerson');
     if (delEditBtn) delEditBtn.style.display = 'none';
+
+    populateQuickRelationSelectors('', '');
 }
 
 function cancelEdit() {
@@ -460,6 +525,9 @@ function startEditPerson(personId) {
 
     window.editingPersonId = pid;
     pendingRelation = null;
+
+    const quickBox = document.getElementById('quickRelationBox');
+    if (quickBox) quickBox.style.display = 'none';
 
     if (typeof hideSiblingParentSelectorUI === 'function') {
         hideSiblingParentSelectorUI();
@@ -521,6 +589,7 @@ window.onRelativeAddModeStarted = function (info) {
         };
         window.pendingRelativeRelation = rType;
         window.pendingRelativeTargetId = tId;
+        populateQuickRelationSelectors(rType, tId);
     }
 };
 
@@ -660,6 +729,16 @@ async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
 }
 
 function getCurrentPendingRelation() {
+    const quickType = String(document.getElementById('quickRelationType')?.value || '').trim();
+    const quickTarget = normalizeId(document.getElementById('quickRelationTargetSelect')?.value || '');
+
+    if (quickType && quickTarget) {
+        return {
+            type: quickType,
+            targetId: quickTarget
+        };
+    }
+
     const resolvedTarget = resolveContextPersonId(
         (pendingRelation && pendingRelation.targetId) || window.pendingRelativeTargetId
     );
@@ -846,6 +925,8 @@ async function loadTreeData() {
             });
         });
 
+        populateQuickRelationSelectors();
+
         console.log('[loadTreeData] loaded:', {
             treeId: currentTreeId,
             peopleCount: Object.keys(currentPeopleMap).length,
@@ -925,6 +1006,14 @@ function bindAppEvents() {
     if (deleteTreeBtn && deleteTreeBtn.dataset.bound !== 'true') {
         deleteTreeBtn.dataset.bound = 'true';
         deleteTreeBtn.addEventListener('click', deleteCurrentTree);
+    }
+
+    const quickTypeEl = document.getElementById('quickRelationType');
+    if (quickTypeEl && quickTypeEl.dataset.bound !== 'true') {
+        quickTypeEl.dataset.bound = 'true';
+        quickTypeEl.addEventListener('change', function () {
+            applyGenderFromRelationType(this.value);
+        });
     }
 
     const deceasedCheckbox = document.getElementById('isDeceased');
