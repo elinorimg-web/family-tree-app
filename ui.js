@@ -743,4 +743,41 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
             ' L ' + cBox.centerX + ' ' + cBox.top;
 
         linesMarkup += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(pId + ',' + cId) + '" ' +
-            '
+            'data-base-width="2" d="' + d + '" fill="none" stroke="#64748b" stroke-width="2" style="opacity:0.9;" />';
+    });
+
+    (unionsList || []).forEach(function (u) {
+        if (!u) return;
+        const u1 = String(u.partner_1_id ?? '').trim();
+        const u2 = String(u.partner_2_id ?? '').trim();
+        if (!peopleMap[u1] || !peopleMap[u2]) return;
+        const b1 = cardBoxes.get(u1);
+        const b2 = cardBoxes.get(u2);
+        if (!b1 || !b2) return;
+
+        const leftBox = b1.centerX <= b2.centerX ? b1 : b2;
+        const rightBox = b1.centerX <= b2.centerX ? b2 : b1;
+        const status = String(u.union_status || u.status || 'married').toLowerCase();
+        const isDivorced = status.includes('divorc');
+        const strokeColor = isDivorced ? '#dc2626' : '#e11d48';
+        const dashAttr = isDivorced ? ' stroke-dasharray="6,4"' : '';
+        const yPos = (leftBox.centerY + rightBox.centerY) / 2;
+
+        linesMarkup += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" ' +
+            'data-base-width="2.2" x1="' + leftBox.right + '" y1="' + yPos + '" ' +
+            'x2="' + rightBox.left + '" y2="' + yPos + '" stroke="' + strokeColor + '" ' +
+            'stroke-width="2.2"' + dashAttr + ' style="opacity:0.9;" />';
+    });
+
+    svg.innerHTML = linesMarkup;
+}
+
+window.drawExactTree = drawExactTree;
+
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCanvasPanning);
+    } else {
+        setTimeout(initCanvasPanning, 0);
+    }
+}
