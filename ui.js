@@ -495,7 +495,6 @@ function computeExactGenerations(people, rels, unionsList) {
         }
     });
 
-    // שלב 1: חישוב יציב מלמעלה למטה (ילד >= הורה + 1) ובני זוג ללא דור ידני
     const maxIterations = Math.max(20, ids.length * 5);
     for (let iter = 0; iter < maxIterations; iter++) {
         let changed = false;
@@ -533,7 +532,6 @@ function computeExactGenerations(people, rels, unionsList) {
         if (!changed) break;
     }
 
-    // שלב 2: אם להורה ללא הורים וללא דור ידני יש ילד בדור > 1, ממקמים את ההורה ב-(דור הילד - 1)
     ids.forEach(function (pId) {
         if (hasManualGenValue(personById[pId])) return;
         if (parentsOf[pId].length > 0) return;
@@ -552,6 +550,8 @@ function computeExactGenerations(people, rels, unionsList) {
 
     return gen;
 }
+
+window.computeExactGenerations = computeExactGenerations;
 
 if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') {
