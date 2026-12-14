@@ -389,7 +389,6 @@ function computeExactGenerations(people, rels, unionsList) {
         }
     });
 
-    // שלב 1: התאמת דורות של הורים לפי ילדים קיימים (כשמוסיפים הורה לילד מדור 5 -> הורה מקבל 4)
     relations.forEach(function (r) {
         if (!r) return;
         const pId = String(r.parent_id ?? '').trim();
@@ -403,12 +402,10 @@ function computeExactGenerations(people, rels, unionsList) {
         }
     });
 
-    // שלב 2: סגירה איטרטיבית שומרת עקביות בין הורים, ילדים, אחים ובני זוג
     const maxIter = Math.max(50, ids.length * 8);
     for (let iter = 0; iter < maxIter; iter++) {
         let changed = false;
 
-        // הורה חייב להיות לפחות דור אחד מעל ילד (או ילד לפחות דור אחד מתחת להורה)
         relations.forEach(function (r) {
             if (!r) return;
             const pId = String(r.parent_id ?? '').trim();
@@ -424,7 +421,6 @@ function computeExactGenerations(people, rels, unionsList) {
             }
         });
 
-        // אחים באותו דור
         Object.keys(siblingsOf).forEach(function (id) {
             if (hasManualGenValue(personById[id])) return;
             let best = gen[id];
@@ -432,7 +428,6 @@ function computeExactGenerations(people, rels, unionsList) {
             if (best > gen[id]) { gen[id] = best; changed = true; }
         });
 
-        // בני זוג באותו דור
         unions.forEach(function (u) {
             if (!u) return;
             const u1 = String(u.partner_1_id ?? '').trim();
@@ -485,11 +480,51 @@ function renderPersonCardHtml(p, genNum) {
         '</div>';
 }
 
-function renderBranchNodeHtml(personId, byId, spouseOf, childrenOfParent, genMap, visited, depth) {
+// בונה ענף עבור דמות: אם יש לה הורה שטרם הוצג, מציג את ההורה (וזוגו) מעליה כדי שיישבו צמוד/סמוך
+function renderNodeWithAncestorsAndDescendants(personId, byId, spouseOf, parentsOfChild, childrenOfParent, genMap, visited, depth) {
     const pid = String(personId || '').trim();
     if (!pid || !byId.has(pid) || visited.has(pid) || depth > 25) return '';
 
-    const parentGroup = [byId.get(pid)];
+    const unvisitedParents = (parentsOfChild.get(pid) || []).filter(function (parId) {
+        return byId.has(parId) && !visited.has(parId);
+    });
+
+    // אם לדמות יש הורה שעוד לא הוצג, נציג את ההורה מעל הדמות הנוכחית
+    if (unvisitedParents.length > 0 && depth < 24) {
+        const primaryParentId = unvisitedParents[0];
+        const parentGroup = [byId.get(primaryParentId)];
+        visited.add(primaryParentId);
+
+        const pSpId = spouseOf.get(primaryParentId);
+        if (pSpId && byId.has(pSpId) && !visited.has(pSpId)) {
+            visited.add(pSpId);
+            const a = byId.get(primaryParentId);
+            const b = byId.get(pSpId);
+            if (String(b.gender || '').toLowerCase() === 'male' && String(a.gender || '').toLowerCase() === 'female') {
+                parentGroup.unshift(b);
+            } else {
+                parentGroup.push(b);
+            }
+        }
+
+        const parentRowHtml = '<div class="branch-parents" style="display:inline-flex; flex-wrap:nowrap; align-items:flex-start; justify-content:center; gap:8px;">' +
+            parentGroup.map(function (pr) {
+                const g = Math.max(1, Number(genMap[String(pr.person_id ?? pr.id).trim()] || 1));
+                return renderPersonCardHtml(pr, g);
+            }).join('') +
+            '</div>';
+
+        const childBranchHtml = renderNodeWithAncestorsAndDescendants(
+            pid, byId, spouseOf, parentsOfChild, childrenOfParent, genMap, visited, depth + 1
+        );
+
+        return '<div class="tree-branch" style="display:inline-flex; flex-direction:column; align-items:center; vertical-align:top;">' +
+            parentRowHtml +
+            (childBranchHtml ? '<div class="branch-children" style="display:flex; flex-wrap:nowrap; align-items:flex-start; justify-content:center; gap:18px; margin-top:34px;">' + childBranchHtml + '</div>' : '') +
+            '</div>';
+    }
+
+    const selfGroup = [byId.get(pid)];
     visited.add(pid);
 
     const spId = spouseOf.get(pid);
@@ -498,14 +533,14 @@ function renderBranchNodeHtml(personId, byId, spouseOf, childrenOfParent, genMap
         const p1 = byId.get(pid);
         const p2 = byId.get(spId);
         if (String(p2.gender || '').toLowerCase() === 'male' && String(p1.gender || '').toLowerCase() === 'female') {
-            parentGroup.unshift(p2);
+            selfGroup.unshift(p2);
         } else {
-            parentGroup.push(p2);
+            selfGroup.push(p2);
         }
     }
 
     const childIds = [];
-    parentGroup.forEach(function (pr) {
+    selfGroup.forEach(function (pr) {
         const prId = String(pr.person_id ?? pr.id).trim();
         (childrenOfParent.get(prId) || []).forEach(function (cid) {
             if (byId.has(cid) && !visited.has(cid) && !childIds.includes(cid)) {
@@ -518,8 +553,8 @@ function renderBranchNodeHtml(personId, byId, spouseOf, childrenOfParent, genMap
         return formatFullName(byId.get(a)).localeCompare(formatFullName(byId.get(b)), 'he');
     });
 
-    const parentsHtml = '<div class="branch-parents" style="display:inline-flex; flex-wrap:nowrap; align-items:flex-start; justify-content:center; gap:8px;">' +
-        parentGroup.map(function (pr) {
+    const selfHtml = '<div class="branch-parents" style="display:inline-flex; flex-wrap:nowrap; align-items:flex-start; justify-content:center; gap:8px;">' +
+        selfGroup.map(function (pr) {
             const g = Math.max(1, Number(genMap[String(pr.person_id ?? pr.id).trim()] || 1));
             return renderPersonCardHtml(pr, g);
         }).join('') +
@@ -528,18 +563,18 @@ function renderBranchNodeHtml(personId, byId, spouseOf, childrenOfParent, genMap
     let childrenHtml = '';
     if (childIds.length > 0) {
         const subBranches = childIds.map(function (cid) {
-            return renderBranchNodeHtml(cid, byId, spouseOf, childrenOfParent, genMap, visited, depth + 1);
+            return renderNodeWithAncestorsAndDescendants(cid, byId, spouseOf, parentsOfChild, childrenOfParent, genMap, visited, depth + 1);
         }).filter(Boolean).join('');
 
         if (subBranches) {
-            childrenHtml = '<div class="branch-children" style="display:flex; flex-wrap:nowrap; align-items:flex-start; justify-content:center; gap:18px; margin-top:36px;">' +
+            childrenHtml = '<div class="branch-children" style="display:flex; flex-wrap:nowrap; align-items:flex-start; justify-content:center; gap:18px; margin-top:34px;">' +
                 subBranches +
                 '</div>';
         }
     }
 
     return '<div class="tree-branch" style="display:inline-flex; flex-direction:column; align-items:center; vertical-align:top;">' +
-        parentsHtml +
+        selfHtml +
         childrenHtml +
         '</div>';
 }
@@ -580,7 +615,9 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     });
 
     const childrenOfParent = new Map();
+    const parentsOfChild = new Map();
     const hasParent = new Set();
+
     (relationships || []).forEach(function (r) {
         if (!r) return;
         const pId = String(r.parent_id ?? '').trim();
@@ -588,6 +625,8 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         if (!byId.has(pId) || !byId.has(cId) || pId === cId) return;
         if (!childrenOfParent.has(pId)) childrenOfParent.set(pId, []);
         if (!childrenOfParent.get(pId).includes(cId)) childrenOfParent.get(pId).push(cId);
+        if (!parentsOfChild.has(cId)) parentsOfChild.set(cId, []);
+        if (!parentsOfChild.get(cId).includes(pId)) parentsOfChild.get(cId).push(pId);
         hasParent.add(cId);
     });
 
@@ -605,7 +644,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     roots.forEach(function (rootId) {
         if (!visited.has(rootId)) {
-            const html = renderBranchNodeHtml(rootId, byId, spouseOf, childrenOfParent, genMap, visited, 1);
+            const html = renderNodeWithAncestorsAndDescendants(rootId, byId, spouseOf, parentsOfChild, childrenOfParent, genMap, visited, 1);
             if (html) forestHtmlParts.push(html);
         }
     });
@@ -614,7 +653,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         return formatFullName(byId.get(a)).localeCompare(formatFullName(byId.get(b)), 'he');
     }).forEach(function (id) {
         if (!visited.has(id)) {
-            const html = renderBranchNodeHtml(id, byId, spouseOf, childrenOfParent, genMap, visited, 1);
+            const html = renderNodeWithAncestorsAndDescendants(id, byId, spouseOf, parentsOfChild, childrenOfParent, genMap, visited, 1);
             if (html) forestHtmlParts.push(html);
         }
     });
