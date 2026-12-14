@@ -73,7 +73,7 @@ function highlightConnections(personId) {
 
 function clearHighlights() {
     document.querySelectorAll('.tree-edge').forEach(function (el) {
-        el.style.opacity = el.getAttribute('data-base-opacity') || '0.65';
+        el.style.opacity = el.getAttribute('data-base-opacity') || '0.6';
         el.setAttribute('stroke-width', el.getAttribute('data-base-width') || '1.8');
     });
 }
@@ -384,8 +384,7 @@ function renderPersonCardHtml(p, genNum) {
         '</div>';
 }
 
-// סידור כל שורת דור כך שבני זוג יושבים סמוכים, והילדים ימוקמו סמוך לאזור ההורים שלהם
-function orderGenerationRowByLineage(rowPeople, relationships, unionsList, genMap, g, prevRowOrderMap) {
+function orderRowCurvedLayout(rowPeople, relationships, unionsList, prevRowOrderMap) {
     const byId = new Map();
     (rowPeople || []).forEach(function (p) {
         const id = String(p.person_id ?? p.id ?? '').trim();
@@ -415,18 +414,11 @@ function orderGenerationRowByLineage(rowPeople, relationships, unionsList, genMa
 
     function anchorScore(personId) {
         const pars = parentsOf.get(personId) || [];
-        let sum = 0;
-        let cnt = 0;
+        let sum = 0, cnt = 0;
         pars.forEach(function (pid) {
-            if (prevRowOrderMap && prevRowOrderMap.has(pid)) {
-                sum += prevRowOrderMap.get(pid);
-                cnt += 1;
-            }
+            if (prevRowOrderMap && prevRowOrderMap.has(pid)) { sum += prevRowOrderMap.get(pid); cnt += 1; }
             const sp = spouseOf.get(pid);
-            if (sp && prevRowOrderMap && prevRowOrderMap.has(sp)) {
-                sum += prevRowOrderMap.get(sp);
-                cnt += 1;
-            }
+            if (sp && prevRowOrderMap && prevRowOrderMap.has(sp)) { sum += prevRowOrderMap.get(sp); cnt += 1; }
         });
         return cnt > 0 ? (sum / cnt) : Number.MAX_SAFE_INTEGER;
     }
@@ -493,22 +485,22 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     for (let g = 1; g <= totalRows; g++) {
         const rawRow = rowsByGen.get(g) || [];
         if (rawRow.length === 0 && g > maxGen) {
-            rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:center; gap:14px; margin-bottom:24px; min-height:56px; width:max-content; min-width:100%;">' +
-                '<div class="gen-label" style="flex:0 0 72px; font-weight:700; color:#334155; background:#e2e8f0; padding:5px 8px; border-radius:8px; text-align:center;">דור ' + g + '</div></div>';
+            rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:center; gap:16px; margin-bottom:28px; min-height:58px; width:max-content; min-width:100%;">' +
+                '<div class="gen-label" style="flex:0 0 74px; font-weight:700; color:#334155; background:#e2e8f0; padding:5px 8px; border-radius:8px; text-align:center;">דור ' + g + '</div></div>';
             continue;
         }
         if (rawRow.length === 0) continue;
 
-        const orderedRow = orderGenerationRowByLineage(rawRow, relationships || [], unionsList || [], genMap, g, prevOrderIndexMap);
+        const orderedRow = orderRowCurvedLayout(rawRow, relationships || [], unionsList || [], prevOrderIndexMap);
         const currentOrderIndexMap = new Map();
         orderedRow.forEach(function (person, idx) {
             currentOrderIndexMap.set(String(person.person_id ?? person.id).trim(), idx);
         });
         prevOrderIndexMap = currentOrderIndexMap;
 
-        rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:flex-start; gap:14px; margin-bottom:44px; width:max-content; min-width:100%;">' +
-            '<div class="gen-label" style="flex:0 0 72px; font-weight:700; color:#334155; background:#e2e8f0; padding:5px 8px; border-radius:8px; text-align:center; position:sticky; right:0; z-index:3;">דור ' + g + '</div>' +
-            '<div class="gen-nodes" style="display:flex; flex-wrap:nowrap; align-items:flex-start; gap:14px;">' +
+        rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:flex-start; gap:16px; margin-bottom:56px; width:max-content; min-width:100%;">' +
+            '<div class="gen-label" style="flex:0 0 74px; font-weight:700; color:#334155; background:#e2e8f0; padding:5px 8px; border-radius:8px; text-align:center; position:sticky; right:0; z-index:3;">דור ' + g + '</div>' +
+            '<div class="gen-nodes" style="display:flex; flex-wrap:nowrap; align-items:flex-start; gap:20px;">' +
             orderedRow.map(function (p) { return renderPersonCardHtml(p, g); }).join('') +
             '</div></div>';
     }
@@ -517,7 +509,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         drawTreeConnectorLines(workingMap, relationships || [], unionsList || []);
     });
 
-    return '<div class="tree-wrapper" style="position:relative; display:inline-block; min-width:100%; padding:16px;">' +
+    return '<div class="tree-wrapper" style="position:relative; display:inline-block; min-width:100%; padding:18px;">' +
         '<svg class="tree-edges-svg" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:0;"></svg>' +
         '<div class="tree-generations" style="position:relative; z-index:2;">' + rowsHtml + '</div></div>';
 }
@@ -562,7 +554,7 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
         const gap = right.left - left.right;
         const sameRow = Math.abs(left.cy - right.cy) < 35;
 
-        if (!sameRow || gap < -2 || gap > 22) return;
+        if (!sameRow || gap < -2 || gap > 24) return;
 
         const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
         const y = (left.cy + right.cy) / 2;
@@ -583,11 +575,13 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
 
         const pBox = boxes.get(pId), cBox = boxes.get(cId);
         if (!pBox || !cBox) return;
-        if (cBox.top <= pBox.bottom - 5) return;
 
-        const midY = (pBox.bottom + cBox.top) / 2;
+        const y1 = pBox.bottom;
+        const y2 = cBox.top;
+        const midY = (y1 + y2) / 2;
+
         lines += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(pId + ',' + cId) + '" data-base-width="1.6" data-base-opacity="0.55" ' +
-            'd="M ' + pBox.cx + ' ' + pBox.bottom + ' L ' + pBox.cx + ' ' + midY + ' L ' + cBox.cx + ' ' + midY + ' L ' + cBox.cx + ' ' + cBox.top + '" ' +
+            'd="M ' + pBox.cx + ' ' + y1 + ' C ' + pBox.cx + ' ' + midY + ', ' + cBox.cx + ' ' + midY + ', ' + cBox.cx + ' ' + y2 + '" ' +
             'fill="none" stroke="#64748b" stroke-width="1.6" style="opacity:0.55;" />';
     });
 
