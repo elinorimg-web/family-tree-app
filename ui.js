@@ -456,7 +456,6 @@ function computeExactGenerations(people, rels, unionsList) {
         const idStr = String(p.person_id ?? p.id).trim();
         const rawManual = Number(p.manual_gen);
         if (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(rawManual)) {
-            // אם הוגדר דור ידני (1 ומעלה), ממירים אותו לבסיס פנימי 0-based (0 ומעלה)
             gen[idStr] = Math.max(0, Math.min(24, Math.floor(rawManual) - 1));
         } else {
             gen[idStr] = 0;
@@ -483,6 +482,9 @@ function computeExactGenerations(people, rels, unionsList) {
 
             if (!hasChildManual && gen[cId] < gen[pId] + 1) {
                 gen[cId] = Math.min(24, gen[pId] + 1);
+                changed = true;
+            } else if (!hasParentManual && gen[cId] > 0 && gen[pId] < gen[cId] - 1) {
+                gen[pId] = Math.max(0, Math.min(24, gen[cId] - 1));
                 changed = true;
             } else if (!hasParentManual && gen[cId] > 0 && gen[pId] > gen[cId] - 1) {
                 gen[pId] = Math.max(0, gen[cId] - 1);
@@ -515,7 +517,6 @@ function computeExactGenerations(people, rels, unionsList) {
         if (!changed) break;
     }
 
-    // הזזת כל הדורות כך שהדור המינימלי יהיה בדיוק 1 (0 -> 1, 1 -> 2, 2 -> 3...)
     const vals = Object.values(gen);
     const minVal = vals.length > 0 ? Math.min(...vals) : 0;
     const shift = 1 - minVal;
