@@ -651,17 +651,9 @@ async function postFirstAvailableEndpoint(endpoints, payloads) {
     throw lastErr || new Error('לא נמצאה נקודת קצה תקינה לשמירת קשר');
 }
 
-/**
- * יצירת קשר בין targetPersonId (דמות היעד באילן) לבין relativePersonId (הדמות הקרובה/החדשה):
- * - father / mother: relativePersonId הוא ההורה של targetPersonId
- * - son / daughter / child: targetPersonId הוא ההורה של relativePersonId
- * - spouse_married / spouse_divorced: זוגיות בין targetPersonId ל-relativePersonId
- * - brother / sister: מחבר את relativePersonId להורים של targetPersonId, או אם אין ל-targetPersonId הורים,
- *   מסנכרן אחים קיימים של targetPersonId או מקשר לאותו הורה אם קיים.
- */
 async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
     const rType = String(relType || '').trim();
-    const targetId = normalizeId(targetPersonId);
+    const targetId = resolveContextPersonId(targetPersonId);
     const relId = normalizeId(relativePersonId);
 
     if (!currentTreeId || !rType || !targetId || !relId || targetId === relId) {
@@ -757,19 +749,12 @@ async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
             return true;
         }
 
-        // אם ל-targetId אין הורה רשום, ננסה ליצור קשר גם עם דור/הורה משותף אם קיים או לקשר דרך הורה חדש רק אם נדרש
         return false;
     }
 
     return false;
 }
 
-/**
- * חיבור ישיר בין שתי דמויות קיימות באילן:
- * sourceId = הדמות הראשונה שנבחרה
- * relType = סוג הקירבה של דמות א' אל דמות ב' (targetId)
- * targetId = הדמות השנייה שנבחרה
- */
 async function connectTwoExistingPeople() {
     if (isConnectingTwoExisting) return;
 
@@ -800,10 +785,8 @@ async function connectTwoExistingPeople() {
         let connected = false;
 
         if (relType === 'father' || relType === 'mother' || relType === 'spouse_married' || relType === 'spouse_divorced' || relType === 'brother' || relType === 'sister') {
-            // כאן sourceId הוא הקרוב (אבא/אמא/בן זוג/אח/אחות) ו-targetId הוא היעד
             connected = await applyRelationBetween(relType, targetId, sourceId);
         } else if (relType === 'son' || relType === 'daughter' || relType === 'child') {
-            // כאן sourceId הוא הילד/ה של targetId (ההורה)
             connected = await applyRelationBetween('child', targetId, sourceId);
         }
 
@@ -1032,7 +1015,7 @@ async function loadTreeData() {
             peopleCount: Object.keys(currentPeopleMap).length,
             relationshipsCount: currentRelationships.length,
             unionsCount: currentUnions.length,
-            unions: currentUnions
+            drawExactTreeExists: typeof drawExactTree === 'function'
         });
 
         renderCurrentTree();
@@ -1041,7 +1024,7 @@ async function loadTreeData() {
         const diagramEl = document.getElementById('treeDiagram');
         if (diagramEl) {
             diagramEl.innerHTML = '<div style="padding:16px; color:#dc2626; font-weight:700;">לא ניתן לטעון את נתוני האילן: ' +
-                (typeof escapeSearchHtml === 'function' ? escapeSearchHtml(err && err.message ? err.message : 'שגיאת רשת') : (err && err.message ? err.message : 'שגיאת רשת')) +
+                (err && err.message ? err.message : 'שגיאת רשת') +
                 '</div>';
         }
     }
@@ -1053,15 +1036,21 @@ function renderCurrentTree() {
 
     try {
         if (typeof drawExactTree === 'function') {
-            diagramEl.innerHTML = drawExactTree(
+            const htmlOutput = drawExactTree(
                 currentPeopleMap || {},
                 currentRelationships || [],
                 currentUnions || []
             );
+            if (typeof htmlOutput === 'string') {
+                diagramEl.innerHTML = htmlOutput;
+            }
+        } else {
+            console.warn('[renderCurrentTree] drawExactTree is not defined');
+            diagramEl.innerHTML = '<div style="padding:16px; color:#b45309; font-weight:700;">פונקציית הציור drawExactTree אינה מוגדרת ב-ui.js.</div>';
         }
     } catch (err) {
         console.error('[renderCurrentTree] drawExactTree error:', err);
-        diagramEl.innerHTML = '<div style="padding:16px; color:#dc2626; font-weight:700;">שגיאה בציור התרשים — בדקי את ה-Console.</div>';
+        diagramEl.innerHTML = '<div style="padding:16px; color:#dc2626; font-weight:700;">שגיאה בציור התרשים: ' + (err && err.message ? err.message : 'שגיאה לא ידועה') + '</div>';
     }
 
     if (window.activeSearchHighlightPersonId && typeof highlightSearchedCardInDom === 'function') {
