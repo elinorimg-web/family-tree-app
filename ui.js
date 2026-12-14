@@ -516,13 +516,15 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
         const left = b1.cx <= b2.cx ? b1 : b2;
         const right = b1.cx <= b2.cx ? b2 : b1;
         const gap = right.left - left.right;
-        if (gap < -5 || gap > 140) return;
+        const sameRow = Math.abs(left.cy - right.cy) < 35;
+
+        if (!sameRow || gap < -2 || gap > 30) return;
 
         const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
-        const y = Math.min(left.top, right.top) - 6;
-        lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2" data-base-opacity="0.85" ' +
+        const y = (left.cy + right.cy) / 2;
+        lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.2" data-base-opacity="0.9" ' +
             'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
-            'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2"' + (isDiv ? ' stroke-dasharray="6,4"' : '') + ' style="opacity:0.85;" />';
+            'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2.2"' + (isDiv ? ' stroke-dasharray="4,3"' : '') + ' style="opacity:0.9;" />';
     });
 
     (relationships || []).forEach(function (rel) {
