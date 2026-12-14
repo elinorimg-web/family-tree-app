@@ -153,27 +153,19 @@ function clearHighlights() {
     });
 }
 
-// מחזיר משפחה קרובה ומצומצמת סביב הדמות (הורים, בני זוג, ילדים וצאצאים)
 function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
     const rootStr = String(rootId ?? '').trim();
     const keep = new Set([rootStr]);
-
     (relationships || []).forEach(function (r) {
-        if (!r) return;
-        const pId = String(r.parent_id ?? '').trim();
-        const cId = String(r.child_id ?? '').trim();
-        if (cId === rootStr && pId) keep.add(pId);
-        if (pId === rootStr && cId) keep.add(cId);
+        if (r && String(r.child_id ?? '').trim() === rootStr) keep.add(String(r.parent_id ?? '').trim());
     });
-
     (unionsList || []).forEach(function (u) {
         if (!u) return;
         const u1 = String(u.partner_1_id ?? '').trim();
         const u2 = String(u.partner_2_id ?? '').trim();
-        if (u1 === rootStr && u2) keep.add(u2);
-        if (u2 === rootStr && u1) keep.add(u1);
+        if (u1 === rootStr) keep.add(u2);
+        if (u2 === rootStr) keep.add(u1);
     });
-
     let added = true;
     while (added) {
         added = false;
@@ -181,17 +173,16 @@ function getBranchSubset(rootId, peopleMap, relationships, unionsList) {
             if (!r) return;
             const pId = String(r.parent_id ?? '').trim();
             const cId = String(r.child_id ?? '').trim();
-            if (keep.has(pId) && cId && !keep.has(cId)) { keep.add(cId); added = true; }
+            if (keep.has(pId) && !keep.has(cId)) { keep.add(cId); added = true; }
         });
         (unionsList || []).forEach(function (u) {
             if (!u) return;
             const u1 = String(u.partner_1_id ?? '').trim();
             const u2 = String(u.partner_2_id ?? '').trim();
-            if (keep.has(u1) && u2 && !keep.has(u2)) { keep.add(u2); added = true; }
-            if (keep.has(u2) && u1 && !keep.has(u1)) { keep.add(u1); added = true; }
+            if (keep.has(u1) && !keep.has(u2)) { keep.add(u2); added = true; }
+            if (keep.has(u2) && !keep.has(u1)) { keep.add(u1); added = true; }
         });
     }
-
     const subMap = {};
     Object.keys(peopleMap || {}).forEach(function (id) {
         const cleanId = String(id).trim();
@@ -398,6 +389,7 @@ function computeExactGenerations(people, rels, unionsList) {
         }
     });
 
+    // התאמה ראשונית של דור הורה לפי ילדים קיימים (למשל הורה שנוסף לילד מדור 5 -> דור 4)
     relations.forEach(function (r) {
         if (!r) return;
         const pId = String(r.parent_id ?? '').trim();
@@ -476,7 +468,7 @@ function renderPersonCardHtml(p, genNum) {
     if (p.is_living === false && p.death_date_approx) dates.push('נפ׳ ' + escapeSearchHtml(p.death_date_approx));
 
     return '<div class="node-card" data-person-id="' + escapeSearchHtml(pid) + '" ' +
-        'style="position:relative !important; left:auto !important; right:auto !important; top:auto !important; flex:0 0 184px; width:184px; min-width:184px; max-width:184px; padding:8px 9px; border-radius:10px; border:1.5px solid ' + palette.border + '; background:' + palette.bg + '; box-sizing:border-box; cursor:pointer; overflow-wrap:break-word; word-break:normal; z-index:2; transition:opacity 0.15s ease, box-shadow 0.15s ease;" ' +
+        'style="position:relative !important; left:auto !important; right:auto !important; top:auto !important; flex:0 0 182px; width:182px; min-width:182px; max-width:182px; padding:7px 8px; border-radius:9px; border:1.5px solid ' + palette.border + '; background:' + palette.bg + '; box-sizing:border-box; cursor:pointer; overflow-wrap:break-word; word-break:normal; z-index:2; transition:opacity 0.15s ease, box-shadow 0.15s ease;" ' +
         'oncontextmenu="openNodeContextMenu(event, \'' + escapeSearchHtml(pid) + '\')" ' +
         'onmouseenter="highlightConnections(\'' + escapeSearchHtml(pid) + '\')" ' +
         'onmouseleave="clearHighlights()">' +
@@ -489,58 +481,71 @@ function renderPersonCardHtml(p, genNum) {
         '</div>';
 }
 
-// מציג כל קבוצה משפחתית (הורים -> דמות/אחים -> ילדים) כעמודות צמודות ומסודרות במקום שורה אחת אינסופית
-function renderFamilyStackHtml(rootId, byId, spouseOf, parentsOfChild, childrenOfParent, genMap, visited) {
-    const pid = String(rootId || '').trim();
-    if (!pid || !byId.has(pid) || visited.has(pid)) return '';
-
-    const parentIds = (parentsOfChild.get(pid) || []).filter(function (id) { return byId.has(id); });
-    const familySet = new Set([pid]);
-    parentIds.forEach(function (parId) {
-        familySet.add(parId);
-        const sp = spouseOf.get(parId);
-        if (sp && byId.has(sp)) familySet.add(sp);
-        (childrenOfParent.get(parId) || []).forEach(function (sibId) {
-            if (byId.has(sibId)) familySet.add(sibId);
-        });
+// מסדר כל שורת דור (1, 2, 3...) מלמעלה למטה, כשבני זוג צמודים והילדים קרובים יחסית לאזור ההורים שלהם
+function orderRowStrictGenerations(rowPeople, relationships, unionsList, prevRowOrderMap) {
+    const byId = new Map();
+    (rowPeople || []).forEach(function (p) {
+        const id = String(p.person_id ?? p.id ?? '').trim();
+        if (id) byId.set(id, p);
     });
 
-    const selfSp = spouseOf.get(pid);
-    if (selfSp && byId.has(selfSp)) familySet.add(selfSp);
-    (childrenOfParent.get(pid) || []).forEach(function (kidId) {
-        if (byId.has(kidId)) familySet.add(kidId);
+    const spouseOf = new Map();
+    (unionsList || []).forEach(function (u) {
+        if (!u) return;
+        const u1 = String(u.partner_1_id ?? '').trim();
+        const u2 = String(u.partner_2_id ?? '').trim();
+        if (byId.has(u1) && byId.has(u2) && u1 !== u2) {
+            if (!spouseOf.has(u1)) spouseOf.set(u1, u2);
+            if (!spouseOf.has(u2)) spouseOf.set(u2, u1);
+        }
     });
 
-    const familyPeople = Array.from(familySet)
-        .filter(function (id) { return !visited.has(id); })
-        .map(function (id) {
-            visited.add(id);
-            return byId.get(id);
-        });
-
-    if (!familyPeople.length) return '';
-
-    const byGen = new Map();
-    familyPeople.forEach(function (p) {
-        const id = String(p.person_id ?? p.id).trim();
-        const g = Math.max(1, Number(genMap[id] || 1));
-        if (!byGen.has(g)) byGen.set(g, []);
-        byGen.get(g).push(p);
+    const parentsOf = new Map();
+    (relationships || []).forEach(function (r) {
+        if (!r) return;
+        const pId = String(r.parent_id ?? '').trim();
+        const cId = String(r.child_id ?? '').trim();
+        if (!byId.has(cId) || !pId || pId === cId) return;
+        if (!parentsOf.has(cId)) parentsOf.set(cId, []);
+        if (!parentsOf.get(cId).includes(pId)) parentsOf.get(cId).push(pId);
     });
 
-    const gensSorted = Array.from(byGen.keys()).sort(function (a, b) { return a - b; });
-    const rowsHtml = gensSorted.map(function (g) {
-        const list = byGen.get(g).sort(function (a, b) {
-            return formatFullName(a).localeCompare(formatFullName(b), 'he');
+    function anchorScore(personId) {
+        const pars = parentsOf.get(personId) || [];
+        let sum = 0, cnt = 0;
+        pars.forEach(function (pid) {
+            if (prevRowOrderMap && prevRowOrderMap.has(pid)) { sum += prevRowOrderMap.get(pid); cnt += 1; }
+            const sp = spouseOf.get(pid);
+            if (sp && prevRowOrderMap && prevRowOrderMap.has(sp)) { sum += prevRowOrderMap.get(sp); cnt += 1; }
         });
-        return '<div style="display:flex; flex-wrap:nowrap; align-items:center; justify-content:center; gap:10px;">' +
-            list.map(function (p) { return renderPersonCardHtml(p, g); }).join('') +
-            '</div>';
-    }).join('');
+        return cnt > 0 ? (sum / cnt) : Number.MAX_SAFE_INTEGER;
+    }
 
-    return '<div class="family-stack" style="display:inline-flex; flex-direction:column; align-items:center; gap:28px; padding:12px 14px; border:1px solid #e2e8f0; border-radius:12px; background:rgba(255,255,255,0.75); vertical-align:top;">' +
-        rowsHtml +
-        '</div>';
+    const items = Array.from(byId.values()).sort(function (a, b) {
+        const idA = String(a.person_id ?? a.id).trim();
+        const idB = String(b.person_id ?? b.id).trim();
+        const sa = anchorScore(idA);
+        const sb = anchorScore(idB);
+        if (sa !== sb) return sa - sb;
+        return formatFullName(a).localeCompare(formatFullName(b), 'he');
+    });
+
+    const visited = new Set();
+    const ordered = [];
+    items.forEach(function (p) {
+        const pid = String(p.person_id ?? p.id ?? '').trim();
+        if (!pid || visited.has(pid)) return;
+        visited.add(pid);
+        ordered.push(p);
+
+        const spId = spouseOf.get(pid);
+        if (spId && !visited.has(spId) && byId.has(spId)) {
+            visited.add(spId);
+            ordered.push(byId.get(spId));
+        }
+    });
+
+    return ordered;
 }
 
 function drawExactTree(peopleMap, relationships, unionsList) {
@@ -561,62 +566,41 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     const genMap = computeExactGenerations(workingList, relationships || [], unionsList || []);
     if (typeof lastComputedGen !== 'undefined') lastComputedGen = genMap;
 
-    const byId = new Map();
+    const rowsByGen = new Map();
+    let maxGen = 1;
     workingList.forEach(function (p) {
-        const id = String(p.person_id ?? p.id ?? '').trim();
-        if (id) byId.set(id, p);
+        const pid = String(p.person_id ?? p.id ?? '').trim();
+        const g = Math.max(1, Number(genMap[pid] || 1));
+        if (g > maxGen) maxGen = g;
+        if (!rowsByGen.has(g)) rowsByGen.set(g, []);
+        rowsByGen.get(g).push(p);
     });
 
-    const spouseOf = new Map();
-    (unionsList || []).forEach(function (u) {
-        if (!u) return;
-        const u1 = String(u.partner_1_id ?? '').trim();
-        const u2 = String(u.partner_2_id ?? '').trim();
-        if (byId.has(u1) && byId.has(u2) && u1 !== u2) {
-            if (!spouseOf.has(u1)) spouseOf.set(u1, u2);
-            if (!spouseOf.has(u2)) spouseOf.set(u2, u1);
+    const totalRows = maxGen + Math.max(0, Number(extraEmptyRows || 0));
+    let rowsHtml = '';
+    let prevOrderIndexMap = new Map();
+
+    for (let g = 1; g <= totalRows; g++) {
+        const rawRow = rowsByGen.get(g) || [];
+        if (rawRow.length === 0 && g > maxGen) {
+            rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:center; gap:14px; margin-bottom:18px; min-height:52px; width:max-content; min-width:100%;">' +
+                '<div class="gen-label" style="flex:0 0 72px; font-weight:700; color:#334155; background:#e2e8f0; padding:5px 8px; border-radius:8px; text-align:center;">דור ' + g + '</div></div>';
+            continue;
         }
-    });
+        if (rawRow.length === 0) continue;
 
-    const childrenOfParent = new Map();
-    const parentsOfChild = new Map();
-    (relationships || []).forEach(function (r) {
-        if (!r) return;
-        const pId = String(r.parent_id ?? '').trim();
-        const cId = String(r.child_id ?? '').trim();
-        if (!byId.has(pId) || !byId.has(cId) || pId === cId) return;
-        if (!childrenOfParent.has(pId)) childrenOfParent.set(pId, []);
-        if (!childrenOfParent.get(pId).includes(cId)) childrenOfParent.get(pId).push(cId);
-        if (!parentsOfChild.has(cId)) parentsOfChild.set(cId, []);
-        if (!parentsOfChild.get(cId).includes(pId)) parentsOfChild.get(cId).push(pId);
-    });
+        const orderedRow = orderRowStrictGenerations(rawRow, relationships || [], unionsList || [], prevOrderIndexMap);
+        const currentOrderIndexMap = new Map();
+        orderedRow.forEach(function (person, idx) {
+            currentOrderIndexMap.set(String(person.person_id ?? person.id).trim(), idx);
+        });
+        prevOrderIndexMap = currentOrderIndexMap;
 
-    const sortedIds = Array.from(byId.keys()).sort(function (a, b) {
-        const ga = genMap[a] || 1;
-        const gb = genMap[b] || 1;
-        if (ga !== gb) return ga - gb;
-        return formatFullName(byId.get(a)).localeCompare(formatFullName(byId.get(b)), 'he');
-    });
-
-    const visited = new Set();
-    const stacks = [];
-
-    if (focusId && byId.has(focusId)) {
-        const firstStack = renderFamilyStackHtml(focusId, byId, spouseOf, parentsOfChild, childrenOfParent, genMap, visited);
-        if (firstStack) stacks.push(firstStack);
-    }
-
-    sortedIds.forEach(function (id) {
-        if (!visited.has(id)) {
-            const st = renderFamilyStackHtml(id, byId, spouseOf, parentsOfChild, childrenOfParent, genMap, visited);
-            if (st) stacks.push(st);
-        }
-    });
-
-    const extraRows = Math.max(0, Number(extraEmptyRows || 0));
-    let extraHtml = '';
-    for (let i = 0; i < extraRows; i++) {
-        extraHtml += '<div style="margin-top:20px; padding:10px 14px; border:1px dashed #cbd5e1; border-radius:10px; color:#64748b; font-size:12px;">שורת דור נוספת</div>';
+        rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:flex-start; gap:14px; margin-bottom:36px; width:max-content; min-width:100%;">' +
+            '<div class="gen-label" style="flex:0 0 72px; font-weight:700; color:#334155; background:#e2e8f0; padding:5px 8px; border-radius:8px; text-align:center; position:sticky; right:0; z-index:3;">דור ' + g + '</div>' +
+            '<div class="gen-nodes" style="display:flex; flex-wrap:nowrap; align-items:flex-start; gap:14px;">' +
+            orderedRow.map(function (p) { return renderPersonCardHtml(p, g); }).join('') +
+            '</div></div>';
     }
 
     requestAnimationFrame(function () {
@@ -625,11 +609,7 @@ function drawExactTree(peopleMap, relationships, unionsList) {
 
     return '<div class="tree-wrapper" style="position:relative; display:inline-block; min-width:100%; padding:16px;">' +
         '<svg class="tree-edges-svg" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:0;"></svg>' +
-        '<div class="tree-generations" style="position:relative; z-index:2; display:flex; flex-wrap:wrap; align-items:flex-start; gap:18px;">' +
-        stacks.join('') +
-        '</div>' +
-        extraHtml +
-        '</div>';
+        '<div class="tree-generations" style="position:relative; z-index:2;">' + rowsHtml + '</div></div>';
 }
 
 function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
@@ -672,7 +652,7 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
         const gap = right.left - left.right;
         const sameRow = Math.abs(left.cy - right.cy) < 35;
 
-        if (!sameRow || gap < -2 || gap > 24) return;
+        if (!sameRow || gap < -2 || gap > 22) return;
 
         const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
         const y = (left.cy + right.cy) / 2;
