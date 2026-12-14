@@ -593,11 +593,12 @@ function renderPersonCardHtml(p, genNum) {
     const occLine = p.occupation ? '<div class="node-occ">' + escapeSearchHtml(p.occupation) + '</div>' : '';
 
     return '<div class="node-card ' + genderClass + deceasedClass + '" data-person-id="' + escapeSearchHtml(pid) + '" ' +
+        'style="position:relative; flex:0 0 auto; min-width:165px; max-width:220px; padding:24px 12px 10px 12px; border-radius:10px; border:1.5px solid #cbd5e1; background:#ffffff; box-sizing:border-box; text-align:center; cursor:pointer;" ' +
         'oncontextmenu="event.preventDefault(); if (typeof setContextTargetPersonId === \'function\') setContextTargetPersonId(\'' + escapeSearchHtml(pid) + '\'); const m = document.getElementById(\'contextMenu\'); if (m) { m.style.display = \'block\'; m.style.left = event.pageX + \'px\'; m.style.top = event.pageY + \'px\'; }" ' +
         'onmouseenter="highlightConnections(\'' + escapeSearchHtml(pid) + '\')" ' +
         'onmouseleave="clearHighlights()">' +
-        '<div class="node-gen-tag">דור ' + genNum + '</div>' +
-        '<div class="node-name">' + fullName + '</div>' +
+        '<div class="node-gen-tag" style="position:static; display:inline-block; margin-bottom:4px; font-size:11px; font-weight:700; color:#475569; background:#f1f5f9; padding:1px 7px; border-radius:999px;">דור ' + genNum + '</div>' +
+        '<div class="node-name" style="font-weight:700; font-size:14px; line-height:1.35; word-break:break-word;">' + fullName + '</div>' +
         datesLine +
         occLine +
         '</div>';
@@ -652,13 +653,13 @@ function drawExactTree(peopleMap, relationships, unionsList) {
             return renderPersonCardHtml(p, g);
         }).join('');
 
-        rowsHtml += '<div class="gen-row" data-gen="' + g + '">' +
-            '<div class="gen-label">דור ' + g + '</div>' +
-            '<div class="gen-nodes">' + cardsHtml + '</div>' +
+        rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:flex-start; gap:16px; margin-bottom:28px; width:max-content; min-width:100%;">' +
+            '<div class="gen-label" style="flex:0 0 78px; font-weight:700; color:#334155; background:#e2e8f0; padding:6px 10px; border-radius:8px; text-align:center; position:sticky; right:0; z-index:3;">דור ' + g + '</div>' +
+            '<div class="gen-nodes" style="display:flex; flex-wrap:nowrap; align-items:flex-start; gap:14px;">' + cardsHtml + '</div>' +
             '</div>';
     }
 
-    const html = '<div class="tree-wrapper" style="position:relative;">' +
+    const html = '<div class="tree-wrapper" style="position:relative; display:inline-block; min-width:100%; padding:16px;">' +
         '<svg class="tree-edges-svg" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1;"></svg>' +
         '<div class="tree-generations" style="position:relative; z-index:2;">' + rowsHtml + '</div>' +
         '</div>';
@@ -699,30 +700,4 @@ function drawTreeConnectorLines(peopleMap, relationships) {
         if (!rel) return;
         const pId = String(rel.parent_id ?? '').trim();
         const cId = String(rel.child_id ?? '').trim();
-        if (!peopleMap[pId] || !peopleMap[cId]) return;
-        const pPos = cardCenters.get(pId);
-        const cPos = cardCenters.get(cId);
-        if (!pPos || !cPos) return;
-
-        const midY = (pPos.bottomY + cPos.topY) / 2;
-        const d = 'M ' + pPos.bottomX + ' ' + pPos.bottomY +
-            ' L ' + pPos.bottomX + ' ' + midY +
-            ' L ' + cPos.topX + ' ' + midY +
-            ' L ' + cPos.topX + ' ' + cPos.topY;
-
-        linesMarkup += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(pId + ',' + cId) + '" ' +
-            'd="' + d + '" fill="none" stroke="#64748b" stroke-width="2" style="opacity:0.85;" />';
-    });
-
-    svg.innerHTML = linesMarkup;
-}
-
-window.drawExactTree = drawExactTree;
-
-if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initCanvasPanning);
-    } else {
-        setTimeout(initCanvasPanning, 0);
-    }
-}
+        if (!peopleMap[pId] || !peopleMap[cId])
