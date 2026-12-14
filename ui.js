@@ -448,67 +448,83 @@ function initCanvasPanning() {
     }, true);
 }
 
-function computeExactGenerations(people, rels, unionsList) {
-    const gen = {};
-    const ids = (people || []).map(function (p) { return String(p.person_id ?? p.id).trim(); });
+function hasManualGenValue(person) {
+    if (!person) return false;
+    const raw = person.manual_gen;
+    return raw !== null && raw !== undefined && String(raw).trim() !== '' && !Number.isNaN(Number(raw));
+}
 
-    (people || []).forEach(function (p) {
-        const idStr = String(p.person_id ?? p.id).trim();
-        const rawManual = Number(p.manual_gen);
-        if (p.manual_gen !== null && p.manual_gen !== undefined && p.manual_gen !== '' && !Number.isNaN(rawManual)) {
-            gen[idStr] = Math.max(0, Math.min(24, Math.floor(rawManual) - 1));
+function computeExactGenerations(people, rels, unionsList) {
+    const list = Array.isArray(people) ? people : [];
+    const relations = Array.isArray(rels) ? rels : [];
+    const unions = Array.isArray(unionsList) ? unionsList : [];
+
+    const personById = {};
+    const ids = [];
+    list.forEach(function (p) {
+        if (!p) return;
+        const idStr = String(p.person_id ?? p.id ?? '').trim();
+        if (!idStr) return;
+        personById[idStr] = p;
+        ids.push(idStr);
+    });
+
+    const parentsOf = {};
+    const childrenOf = {};
+    ids.forEach(function (id) {
+        parentsOf[id] = [];
+        childrenOf[id] = [];
+    });
+
+    relations.forEach(function (r) {
+        if (!r) return;
+        const pId = String(r.parent_id ?? '').trim();
+        const cId = String(r.child_id ?? '').trim();
+        if (!personById[pId] || !personById[cId] || pId === cId) return;
+        if (!parentsOf[cId].includes(pId)) parentsOf[cId].push(pId);
+        if (!childrenOf[pId].includes(cId)) childrenOf[pId].push(cId);
+    });
+
+    const gen = {};
+    ids.forEach(function (id) {
+        const p = personById[id];
+        if (hasManualGenValue(p)) {
+            gen[id] = Math.max(1, Math.min(25, Math.floor(Number(p.manual_gen))));
         } else {
-            gen[idStr] = 0;
+            gen[id] = 1;
         }
     });
 
-    const maxIterations = Math.max(10, ids.length * 4);
+    // שלב 1: חישוב יציב מלמעלה למטה (ילד >= הורה + 1) ובני זוג ללא דור ידני
+    const maxIterations = Math.max(20, ids.length * 5);
     for (let iter = 0; iter < maxIterations; iter++) {
         let changed = false;
 
-        (rels || []).forEach(function (r) {
+        relations.forEach(function (r) {
             if (!r) return;
             const pId = String(r.parent_id ?? '').trim();
             const cId = String(r.child_id ?? '').trim();
             if (!gen.hasOwnProperty(pId) || !gen.hasOwnProperty(cId)) return;
 
-            const parentObj = (people || []).find(function (p) { return String(p.person_id ?? p.id).trim() === pId; });
-            const childObj = (people || []).find(function (p) { return String(p.person_id ?? p.id).trim() === cId; });
-            const parentManual = parentObj ? parentObj.manual_gen : null;
-            const childManual = childObj ? childObj.manual_gen : null;
-
-            const hasParentManual = parentManual !== null && parentManual !== undefined && parentManual !== '' && !Number.isNaN(Number(parentManual));
-            const hasChildManual = childManual !== null && childManual !== undefined && childManual !== '' && !Number.isNaN(Number(childManual));
-
-            if (!hasChildManual && gen[cId] < gen[pId] + 1) {
-                gen[cId] = Math.min(24, gen[pId] + 1);
-                changed = true;
-            } else if (!hasParentManual && gen[cId] > 0 && gen[pId] < gen[cId] - 1) {
-                gen[pId] = Math.max(0, Math.min(24, gen[cId] - 1));
-                changed = true;
-            } else if (!hasParentManual && gen[cId] > 0 && gen[pId] > gen[cId] - 1) {
-                gen[pId] = Math.max(0, gen[cId] - 1);
+            if (!hasManualGenValue(personById[cId]) && gen[cId] < gen[pId] + 1) {
+                gen[cId] = Math.min(25, gen[pId] + 1);
                 changed = true;
             }
         });
 
-        (unionsList || []).forEach(function (u) {
+        unions.forEach(function (u) {
             if (!u) return;
             const u1 = String(u.partner_1_id ?? '').trim();
             const u2 = String(u.partner_2_id ?? '').trim();
             if (!gen.hasOwnProperty(u1) || !gen.hasOwnProperty(u2)) return;
 
-            const p1Obj = (people || []).find(function (p) { return String(p.person_id ?? p.id).trim() === u1; });
-            const p2Obj = (people || []).find(function (p) { return String(p.person_id ?? p.id).trim() === u2; });
-            const p1Manual = p1Obj ? p1Obj.manual_gen : null;
-            const p2Manual = p2Obj ? p2Obj.manual_gen : null;
-            const has1 = p1Manual !== null && p1Manual !== undefined && p1Manual !== '' && !Number.isNaN(Number(p1Manual));
-            const has2 = p2Manual !== null && p2Manual !== undefined && p2Manual !== '' && !Number.isNaN(Number(p2Manual));
+            const has1 = hasManualGenValue(personById[u1]);
+            const has2 = hasManualGenValue(personById[u2]);
 
-            if (!has2 && gen[u2] !== gen[u1]) {
+            if (!has2 && parentsOf[u2].length === 0 && gen[u2] !== gen[u1]) {
                 gen[u2] = gen[u1];
                 changed = true;
-            } else if (!has1 && gen[u1] !== gen[u2]) {
+            } else if (!has1 && parentsOf[u1].length === 0 && gen[u1] !== gen[u2]) {
                 gen[u1] = gen[u2];
                 changed = true;
             }
@@ -517,11 +533,21 @@ function computeExactGenerations(people, rels, unionsList) {
         if (!changed) break;
     }
 
-    const vals = Object.values(gen);
-    const minVal = vals.length > 0 ? Math.min(...vals) : 0;
-    const shift = 1 - minVal;
-    Object.keys(gen).forEach(function (k) {
-        gen[k] = Math.max(1, gen[k] + shift);
+    // שלב 2: אם להורה ללא הורים וללא דור ידני יש ילד בדור > 1, ממקמים את ההורה ב-(דור הילד - 1)
+    ids.forEach(function (pId) {
+        if (hasManualGenValue(personById[pId])) return;
+        if (parentsOf[pId].length > 0) return;
+
+        let maxChildGen = 0;
+        childrenOf[pId].forEach(function (cId) {
+            if (typeof gen[cId] === 'number' && gen[cId] > maxChildGen) {
+                maxChildGen = gen[cId];
+            }
+        });
+
+        if (maxChildGen > 1) {
+            gen[pId] = Math.max(1, maxChildGen - 1);
+        }
     });
 
     return gen;
