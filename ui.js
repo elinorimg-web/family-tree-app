@@ -362,8 +362,12 @@ function computeExactGenerations(people, rels, unionsList) {
 
     const parentsOf = {}, childrenOf = {}, siblingsOf = {}, gen = {};
     ids.forEach(function (id) {
-        parentsOf[id] = []; childrenOf[id] = []; siblingsOf[id] = [];
-        gen[id] = hasManualGenValue(personById[id]) ? Math.max(1, Math.min(25, Math.floor(Number(personById[id].manual_gen)))) : 1;
+        parentsOf[id] = [];
+        childrenOf[id] = [];
+        siblingsOf[id] = [];
+        gen[id] = hasManualGenValue(personById[id])
+            ? Math.max(1, Math.min(25, Math.floor(Number(personById[id].manual_gen))))
+            : 1;
     });
 
     relations.forEach(function (r) {
@@ -385,44 +389,66 @@ function computeExactGenerations(people, rels, unionsList) {
         }
     });
 
-    const maxIter = Math.max(40, ids.length * 6);
+    // שלב 1: התאמת דורות של הורים לפי ילדים קיימים (כשמוסיפים הורה לילד מדור 5 -> הורה מקבל 4)
+    relations.forEach(function (r) {
+        if (!r) return;
+        const pId = String(r.parent_id ?? '').trim();
+        const cId = String(r.child_id ?? '').trim();
+        if (!personById[pId] || !personById[cId] || pId === cId) return;
+        if (!hasManualGenValue(personById[pId]) && gen[cId] > 1) {
+            const targetParentGen = Math.max(1, gen[cId] - 1);
+            if (targetParentGen > gen[pId]) {
+                gen[pId] = targetParentGen;
+            }
+        }
+    });
+
+    // שלב 2: סגירה איטרטיבית שומרת עקביות בין הורים, ילדים, אחים ובני זוג
+    const maxIter = Math.max(50, ids.length * 8);
     for (let iter = 0; iter < maxIter; iter++) {
         let changed = false;
+
+        // הורה חייב להיות לפחות דור אחד מעל ילד (או ילד לפחות דור אחד מתחת להורה)
         relations.forEach(function (r) {
             if (!r) return;
             const pId = String(r.parent_id ?? '').trim();
             const cId = String(r.child_id ?? '').trim();
-            if (gen[pId] && gen[cId] && !hasManualGenValue(personById[cId]) && gen[cId] < gen[pId] + 1) {
+            if (!gen[pId] || !gen[cId] || pId === cId) return;
+
+            if (!hasManualGenValue(personById[cId]) && gen[cId] < gen[pId] + 1) {
                 gen[cId] = Math.min(25, gen[pId] + 1);
+                changed = true;
+            } else if (!hasManualGenValue(personById[pId]) && gen[cId] > 1 && gen[pId] < gen[cId] - 1) {
+                gen[pId] = Math.max(1, gen[cId] - 1);
                 changed = true;
             }
         });
+
+        // אחים באותו דור
         Object.keys(siblingsOf).forEach(function (id) {
             if (hasManualGenValue(personById[id])) return;
             let best = gen[id];
             siblingsOf[id].forEach(function (s) { if (gen[s] > best) best = gen[s]; });
             if (best > gen[id]) { gen[id] = best; changed = true; }
         });
+
+        // בני זוג באותו דור
         unions.forEach(function (u) {
             if (!u) return;
             const u1 = String(u.partner_1_id ?? '').trim();
             const u2 = String(u.partner_2_id ?? '').trim();
             if (!gen[u1] || !gen[u2]) return;
-            if (!hasManualGenValue(personById[u2]) && parentsOf[u2].length === 0 && gen[u2] !== gen[u1]) {
-                gen[u2] = gen[u1]; changed = true;
-            } else if (!hasManualGenValue(personById[u1]) && parentsOf[u1].length === 0 && gen[u1] !== gen[u2]) {
-                gen[u1] = gen[u2]; changed = true;
+            if (!hasManualGenValue(personById[u2]) && gen[u2] !== gen[u1]) {
+                gen[u2] = gen[u1];
+                changed = true;
+            } else if (!hasManualGenValue(personById[u1]) && gen[u1] !== gen[u2]) {
+                gen[u1] = gen[u2];
+                changed = true;
             }
         });
+
         if (!changed) break;
     }
-
-    ids.forEach(function (pId) {
-        if (hasManualGenValue(personById[pId]) || parentsOf[pId].length > 0) return;
-        let maxC = 0;
-        childrenOf[pId].forEach(function (c) { if (gen[c] > maxC) maxC = gen[c]; });
-        if (maxC > 1) gen[pId] = Math.max(1, maxC - 1);
-    });
 
     return gen;
 }
