@@ -501,8 +501,9 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
 
     let lines = '';
     const seenPairs = new Set();
+    const debugUnions = [];
+    const debugRels = [];
 
-    // קווים אדומים: רק עבור בני זוג שמופיעים ב-unionsList ויושבים סמוכים באותה שורה
     (unionsList || []).forEach(function (u) {
         if (!u) return;
         const u1 = String(u.partner_1_id ?? '').trim();
@@ -521,6 +522,15 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
 
         if (!sameRow || gap < -2 || gap > 30) return;
 
+        debugUnions.push({
+            union_id: u.union_id ?? u.id ?? null,
+            u1: u1,
+            name1: formatFullName(peopleMap[u1]),
+            u2: u2,
+            name2: formatFullName(peopleMap[u2]),
+            status: u.union_status || u.status || 'married'
+        });
+
         const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
         const y = (left.cy + right.cy) / 2;
         lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.2" data-base-opacity="0.9" ' +
@@ -528,7 +538,6 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
             'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2.2"' + (isDiv ? ' stroke-dasharray="4,3"' : '') + ' style="opacity:0.9;" />';
     });
 
-    // קווים אפורים: רק עבור קשר הורה-ילד מפורש שקיים ב-relationships
     const seenRels = new Set();
     (relationships || []).forEach(function (rel) {
         if (!rel) return;
@@ -541,6 +550,15 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
 
         const pBox = boxes.get(pId), cBox = boxes.get(cId);
         if (!pBox || !cBox) return;
+
+        debugRels.push({
+            rel_id: rel.rel_id ?? rel.id ?? null,
+            parent_id: pId,
+            parent_name: formatFullName(peopleMap[pId]),
+            child_id: cId,
+            child_name: formatFullName(peopleMap[cId])
+        });
+
         const midY = (pBox.bottom + cBox.top) / 2;
         lines += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(pId + ',' + cId) + '" data-base-width="1.6" data-base-opacity="0.55" ' +
             'd="M ' + pBox.cx + ' ' + pBox.bottom + ' L ' + pBox.cx + ' ' + midY + ' L ' + cBox.cx + ' ' + midY + ' L ' + cBox.cx + ' ' + cBox.top + '" ' +
@@ -548,6 +566,9 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
     });
 
     svg.innerHTML = lines;
+
+    console.log('[Edges Debug] drawn unions:', debugUnions.slice(0, 15));
+    console.log('[Edges Debug] drawn relationships:', debugRels.slice(0, 15));
 }
 
 window.drawExactTree = drawExactTree;
