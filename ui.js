@@ -66,14 +66,14 @@ function highlightConnections(personId) {
     document.querySelectorAll('.tree-edge').forEach(function (el) {
         const linked = (el.dataset.nodes || '').split(',').map(function (s) { return s.trim(); });
         const isLinked = linked.includes(pidStr);
-        el.style.opacity = isLinked ? '1' : '0.14';
+        el.style.opacity = isLinked ? '1' : '0.12';
         if (isLinked) el.setAttribute('stroke-width', '3.2');
     });
 }
 
 function clearHighlights() {
     document.querySelectorAll('.tree-edge').forEach(function (el) {
-        el.style.opacity = el.getAttribute('data-base-opacity') || '0.8';
+        el.style.opacity = el.getAttribute('data-base-opacity') || '0.75';
         el.setAttribute('stroke-width', el.getAttribute('data-base-width') || '2');
     });
 }
@@ -408,17 +408,17 @@ function renderPersonCardHtml(p, genNum) {
     if (p.birth_date_approx) dates.push('נ׳ ' + escapeSearchHtml(p.birth_date_approx));
     if (p.is_living === false && p.death_date_approx) dates.push('נפ׳ ' + escapeSearchHtml(p.death_date_approx));
 
-    const metaParts = ['דור ' + genNum];
-    if (dates.length) metaParts.push(dates.join(' · '));
-
     return '<div class="node-card" data-person-id="' + escapeSearchHtml(pid) + '" ' +
-        'style="position:relative !important; left:auto !important; right:auto !important; top:auto !important; flex:0 0 196px; width:196px; min-width:196px; max-width:196px; padding:10px 10px; border-radius:10px; border:1.5px solid ' + palette.border + '; background:' + palette.bg + '; box-sizing:border-box; text-align:center; cursor:pointer; overflow-wrap:break-word; word-break:normal;" ' +
+        'style="position:relative !important; left:auto !important; right:auto !important; top:auto !important; flex:0 0 196px; width:196px; min-width:196px; max-width:196px; padding:10px 10px; border-radius:10px; border:1.5px solid ' + palette.border + '; background:' + palette.bg + '; box-sizing:border-box; cursor:pointer; overflow-wrap:break-word; word-break:normal;" ' +
         'oncontextmenu="event.preventDefault(); if (typeof setContextTargetPersonId === \'function\') setContextTargetPersonId(\'' + escapeSearchHtml(pid) + '\'); const m = document.getElementById(\'contextMenu\'); if (m) { m.style.display = \'block\'; m.style.left = event.pageX + \'px\'; m.style.top = event.pageY + \'px\'; }" ' +
         'onmouseenter="highlightConnections(\'' + escapeSearchHtml(pid) + '\')" ' +
         'onmouseleave="clearHighlights()">' +
-        '<div class="node-name" dir="auto" style="position:static !important; unicode-bidi:isolate; font-weight:700; font-size:13.5px; line-height:1.35; color:#0f172a; margin-bottom:5px;">' + fullName + '</div>' +
-        '<div class="node-gen-tag" dir="auto" style="position:static !important; left:auto !important; right:auto !important; top:auto !important; display:block; font-size:10.5px; font-weight:600; color:#334155; background:rgba(255,255,255,0.75); padding:2px 6px; border-radius:6px; unicode-bidi:isolate;">' + metaParts.join(' · ') + '</div>' +
-        (p.occupation ? '<div class="node-occ" dir="auto" style="position:static !important; left:auto !important; right:auto !important; top:auto !important; unicode-bidi:isolate; font-size:11px; color:#475569; margin-top:4px;">' + escapeSearchHtml(p.occupation) + '</div>' : '') +
+        '<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; text-align:center;">' +
+        '<div class="node-name" dir="auto" style="position:static !important; float:none !important; unicode-bidi:isolate; font-weight:700; font-size:13.5px; line-height:1.35; color:#0f172a;">' + fullName + '</div>' +
+        '<div class="node-gen-tag" dir="auto" style="position:static !important; float:none !important; unicode-bidi:isolate; font-size:10.5px; font-weight:700; color:#334155; background:rgba(255,255,255,0.8); padding:1px 8px; border-radius:999px;">דור ' + genNum + '</div>' +
+        (dates.length ? '<div class="node-dates" dir="auto" style="position:static !important; float:none !important; unicode-bidi:isolate; font-size:11px; color:#334155;">' + dates.join(' · ') + '</div>' : '') +
+        (p.occupation ? '<div class="node-occ" dir="auto" style="position:static !important; float:none !important; unicode-bidi:isolate; font-size:11px; color:#475569;">' + escapeSearchHtml(p.occupation) + '</div>' : '') +
+        '</div>' +
         '</div>';
 }
 
@@ -515,10 +515,13 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
         if (!b1 || !b2) return;
         const left = b1.cx <= b2.cx ? b1 : b2;
         const right = b1.cx <= b2.cx ? b2 : b1;
+        const gap = right.left - left.right;
+        if (gap < -5 || gap > 140) return;
+
         const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
-        const y = Math.min(left.top, right.top) - 7;
+        const y = Math.min(left.top, right.top) - 6;
         lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2" data-base-opacity="0.85" ' +
-            'x1="' + left.cx + '" y1="' + y + '" x2="' + right.cx + '" y2="' + y + '" ' +
+            'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
             'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2"' + (isDiv ? ' stroke-dasharray="6,4"' : '') + ' style="opacity:0.85;" />';
     });
 
