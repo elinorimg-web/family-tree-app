@@ -41,12 +41,8 @@ function formatFullName(p) {
     return base || 'ללא שם';
 }
 
-function openNodeContextMenu(event, pid) {
-    if (event) {
-        event.preventDefault();
-        event.stopPropagation();
-    }
-    const cleanPid = String(pid ?? '').trim();
+function syncTargetPersonId(pid) {
+    const cleanPid = pid ? String(pid).trim() : null;
     window.contextTargetPersonId = cleanPid;
     if (typeof contextTargetPersonId !== 'undefined') {
         try { contextTargetPersonId = cleanPid; } catch (_) {}
@@ -54,6 +50,22 @@ function openNodeContextMenu(event, pid) {
     if (typeof setContextTargetPersonId === 'function') {
         try { setContextTargetPersonId(cleanPid); } catch (_) {}
     }
+}
+
+function hideContextMenuOnly() {
+    const menu = document.getElementById('contextMenu');
+    if (menu) {
+        menu.style.display = 'none';
+    }
+}
+
+function openNodeContextMenu(event, pid) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    const cleanPid = String(pid ?? '').trim();
+    syncTargetPersonId(cleanPid);
 
     const menu = document.getElementById('contextMenu');
     if (!menu) return;
@@ -75,15 +87,16 @@ function initContextMenuDismiss() {
     document.addEventListener('click', function (e) {
         const menu = document.getElementById('contextMenu');
         if (!menu || menu.style.display === 'none') return;
-        if (!menu.contains(e.target) && !e.target.closest('.node-card')) {
-            menu.style.display = 'none';
+        // לא סוגרים אם הקליק בתוך התפריט עצמו (כדי שכפתורי מחיקה/פעולה יפעלו כרגיל) או על כרטיס דמות
+        if (menu.contains(e.target) || e.target.closest('.node-card')) {
+            return;
         }
+        menu.style.display = 'none';
     });
 
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
-            const menu = document.getElementById('contextMenu');
-            if (menu) menu.style.display = 'none';
+            hideContextMenuOnly();
         }
     });
 }
@@ -98,8 +111,7 @@ function focusOnBranch() {
         ? contextTargetPersonId
         : window.contextTargetPersonId;
     setFocusedPersonId(targetId ?? null);
-    const menu = document.getElementById('contextMenu');
-    if (menu) menu.style.display = 'none';
+    hideContextMenuOnly();
     const resetBtn = document.getElementById('btnResetFocus');
     if (resetBtn) resetBtn.style.display = 'inline-block';
     if (typeof renderCurrentTree === 'function') renderCurrentTree();
@@ -389,7 +401,6 @@ function computeExactGenerations(people, rels, unionsList) {
         }
     });
 
-    // התאמה ראשונית של דור הורה לפי ילדים קיימים (למשל הורה שנוסף לילד מדור 5 -> דור 4)
     relations.forEach(function (r) {
         if (!r) return;
         const pId = String(r.parent_id ?? '').trim();
@@ -481,7 +492,6 @@ function renderPersonCardHtml(p, genNum) {
         '</div>';
 }
 
-// מסדר כל שורת דור (1, 2, 3...) מלמעלה למטה, כשבני זוג צמודים והילדים קרובים יחסית לאזור ההורים שלהם
 function orderRowStrictGenerations(rowPeople, relationships, unionsList, prevRowOrderMap) {
     const byId = new Map();
     (rowPeople || []).forEach(function (p) {
@@ -638,8 +648,8 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
 
     (unionsList || []).forEach(function (u) {
         if (!u) return;
-        const u1 = String(u.partner_1_id ?? '').trim();
-        const u2 = String(u.partner_2_id ?? '').trim();
+        const u1 = String(u.partner_1_id ?? u.partner1_id ?? '').trim();
+        const u2 = String(u.partner_2_id ?? u.partner2_id ?? '').trim();
         if (!u1 || !u2 || u1 === u2 || !peopleMap[u1] || !peopleMap[u2]) return;
         const key = [u1, u2].sort().join('--');
         if (seenPairs.has(key)) return;
@@ -650,15 +660,15 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
         const left = b1.cx <= b2.cx ? b1 : b2;
         const right = b1.cx <= b2.cx ? b2 : b1;
         const gap = right.left - left.right;
-        const sameRow = Math.abs(left.cy - right.cy) < 35;
+        const sameRow = Math.abs(left.cy - right.cy) < 40;
 
-        if (!sameRow || gap < -2 || gap > 22) return;
+        if (!sameRow || gap < -4 || gap > 220) return;
 
         const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
         const y = (left.cy + right.cy) / 2;
-        lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2" data-base-opacity="0.85" ' +
+        lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.2" data-base-opacity="0.9" ' +
             'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
-            'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2"' + (isDiv ? ' stroke-dasharray="4,3"' : '') + ' style="opacity:0.85;" />';
+            'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2.2"' + (isDiv ? ' stroke-dasharray="4,3"' : '') + ' style="opacity:0.9;" />';
     });
 
     const seenRels = new Set();
