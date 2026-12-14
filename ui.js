@@ -1,7 +1,9 @@
 window.focusedPersonId = window.focusedPersonId ?? null;
+window.contextTargetPersonId = window.contextTargetPersonId ?? null;
 let extraEmptyRows = 0;
 let searchAbortController = null;
 let canvasPanBound = false;
+let contextMenuCloseBound = false;
 
 function getFocusedPersonId() {
     return window.focusedPersonId ?? null;
@@ -39,13 +41,63 @@ function formatFullName(p) {
     return base || 'ללא שם';
 }
 
+function openNodeContextMenu(event, pid) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    const cleanPid = String(pid ?? '').trim();
+    window.contextTargetPersonId = cleanPid;
+    if (typeof contextTargetPersonId !== 'undefined') {
+        try { contextTargetPersonId = cleanPid; } catch (_) {}
+    }
+    if (typeof setContextTargetPersonId === 'function') {
+        try { setContextTargetPersonId(cleanPid); } catch (_) {}
+    }
+
+    const menu = document.getElementById('contextMenu');
+    if (!menu) return;
+
+    const x = event ? event.clientX : 120;
+    const y = event ? event.clientY : 120;
+
+    menu.style.position = 'fixed';
+    menu.style.zIndex = '9999';
+    menu.style.display = 'block';
+    menu.style.left = x + 'px';
+    menu.style.top = y + 'px';
+}
+
+function initContextMenuDismiss() {
+    if (contextMenuCloseBound) return;
+    contextMenuCloseBound = true;
+
+    document.addEventListener('click', function (e) {
+        const menu = document.getElementById('contextMenu');
+        if (!menu || menu.style.display === 'none') return;
+        if (!menu.contains(e.target) && !e.target.closest('.node-card')) {
+            menu.style.display = 'none';
+        }
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            const menu = document.getElementById('contextMenu');
+            if (menu) menu.style.display = 'none';
+        }
+    });
+}
+
 function addExtraGenerationRow() {
     extraEmptyRows += 1;
     if (typeof renderCurrentTree === 'function') renderCurrentTree();
 }
 
 function focusOnBranch() {
-    setFocusedPersonId(typeof contextTargetPersonId !== 'undefined' ? contextTargetPersonId : null);
+    const targetId = (typeof contextTargetPersonId !== 'undefined' && contextTargetPersonId)
+        ? contextTargetPersonId
+        : window.contextTargetPersonId;
+    setFocusedPersonId(targetId ?? null);
     const menu = document.getElementById('contextMenu');
     if (menu) menu.style.display = 'none';
     const resetBtn = document.getElementById('btnResetFocus');
@@ -395,7 +447,7 @@ function renderPersonCardHtml(p, genNum) {
 
     return '<div class="node-card" data-person-id="' + escapeSearchHtml(pid) + '" ' +
         'style="position:relative !important; left:auto !important; right:auto !important; top:auto !important; flex:0 0 180px; width:180px; min-width:180px; max-width:180px; padding:7px 8px; border-radius:9px; border:1.5px solid ' + palette.border + '; background:' + palette.bg + '; box-sizing:border-box; cursor:pointer; overflow-wrap:break-word; word-break:normal; z-index:2; transition:opacity 0.15s ease, box-shadow 0.15s ease;" ' +
-        'oncontextmenu="event.preventDefault(); if (typeof setContextTargetPersonId === \'function\') setContextTargetPersonId(\'' + escapeSearchHtml(pid) + '\'); const m = document.getElementById(\'contextMenu\'); if (m) { m.style.display = \'block\'; m.style.left = event.pageX + \'px\'; m.style.top = event.pageY + \'px\'; }" ' +
+        'oncontextmenu="openNodeContextMenu(event, \'' + escapeSearchHtml(pid) + '\')" ' +
         'onmouseenter="highlightConnections(\'' + escapeSearchHtml(pid) + '\')" ' +
         'onmouseleave="clearHighlights()">' +
         '<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; text-align:center;">' +
@@ -407,7 +459,6 @@ function renderPersonCardHtml(p, genNum) {
         '</div>';
 }
 
-// בונה ענף רקורסיבי מסועף: הורים למעלה (זוג צמוד או יחיד), ומתחתיהם כל ענף ילד בנפרד
 function renderBranchNodeHtml(personId, byId, spouseOf, childrenOfParent, genMap, visited, depth) {
     const pid = String(personId || '').trim();
     if (!pid || !byId.has(pid) || visited.has(pid) || depth > 25) return '';
@@ -533,7 +584,6 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         }
     });
 
-    // אם נשארו דמויות שלא הוצגו דרך שורש (למשל מעגל קשרים)
     Array.from(byId.keys()).sort(function (a, b) {
         return formatFullName(byId.get(a)).localeCompare(formatFullName(byId.get(b)), 'he');
     }).forEach(function (id) {
@@ -637,5 +687,14 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
 }
 
 window.drawExactTree = drawExactTree;
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initCanvasPanning);
-else setTimeout(initCanvasPanning, 0);
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () {
+        initCanvasPanning();
+        initContextMenuDismiss();
+    });
+} else {
+    setTimeout(function () {
+        initCanvasPanning();
+        initContextMenuDismiss();
+    }, 0);
+}
