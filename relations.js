@@ -1,9 +1,10 @@
 /**
- * חישוב דורות (1-based) שמונע העלאה שגויה של אנשים לדור 1:
- * 1. שורשים (ללא הורים) מתחילים בדור 1.
- * 2. כל ילד מקבל לפחות (דור ההורה הגבוה ביותר שלו + 1).
- * 3. אם לאדם אין הורים משלו ויש לו בן/בת זוג בדור גבוה מ-1, הוא יתאים לדור של בן/בת הזוג.
- * 4. בסיום, אם הדור המינימלי גבוה מ-1, נזיז את כל העץ כך שדור 1 תמיד יתחיל מ-1.
+ * חישוב דורות (1-based):
+ * 1. שורשים (ללא הורים) מתחילים בדור 1, וכל ילד מקבל לפחות (דור ההורה הגבוה ביותר שלו + 1).
+ * 2. אם לילד יש דור > 1 ולהורה שלו דור גבוה מ-(דור הילד - 1), מושכים את ההורה ל-(דור הילד - 1)
+ *    (כך שהורה שנוסף לדמות בדור 7 ימוקם בדור 6 ולא בדור 1).
+ * 3. בני זוג ללא הורים משלהם מסתנכרנים עם בן/בת הזוג.
+ * 4. אם נוצר דור < 1, מזיזים את כל העץ למעלה באותו הפרש כך שדור 1 תמיד יהיה המינימלי.
  */
 function computeExactGenerations(people, relationships, unionsList) {
     const list = Array.isArray(people) ? people : [];
@@ -16,10 +17,12 @@ function computeExactGenerations(people, relationships, unionsList) {
 
     const idSet = new Set(allIds);
     const parentsOf = new Map();
+    const childrenOf = new Map();
     const spousesOf = new Map();
 
     allIds.forEach(function (id) {
         parentsOf.set(id, new Set());
+        childrenOf.set(id, new Set());
         spousesOf.set(id, new Set());
     });
 
@@ -29,6 +32,7 @@ function computeExactGenerations(people, relationships, unionsList) {
         const cId = String(r.child_id ?? '').trim();
         if (!idSet.has(pId) || !idSet.has(cId) || pId === cId) return;
         parentsOf.get(cId).add(pId);
+        childrenOf.get(pId).add(cId);
     });
 
     unions.forEach(function (u) {
@@ -50,10 +54,11 @@ function computeExactGenerations(people, relationships, unionsList) {
         }
     });
 
-    const maxSteps = Math.max(40, allIds.length * 5);
+    const maxSteps = Math.max(50, allIds.length * 6);
     for (let step = 0; step < maxSteps; step++) {
         let changed = false;
 
+        // 1. ילד חייב להיות לפחות (דור ההורה הגבוה ביותר שלו + 1)
         allIds.forEach(function (id) {
             const pSet = parentsOf.get(id);
             if (!pSet || pSet.size === 0) return;
@@ -76,6 +81,25 @@ function computeExactGenerations(people, relationships, unionsList) {
             }
         });
 
+        // 2. אם לילד יש דור > 1, ההורה שלו אמור להיות לפחות (דור הילד - 1)
+        allIds.forEach(function (childId) {
+            const cg = gen.get(childId);
+            if (typeof cg !== 'number' || cg <= 1) return;
+
+            const pSet = parentsOf.get(childId);
+            if (!pSet || pSet.size === 0) return;
+
+            const desiredParentGen = cg - 1;
+            pSet.forEach(function (pid) {
+                const pg = gen.get(pid);
+                if (typeof pg === 'number' && pg > desiredParentGen) {
+                    gen.set(pid, desiredParentGen);
+                    changed = true;
+                }
+            });
+        });
+
+        // 3. סנכרון בני זוג שאין להם הורים משלהם
         allIds.forEach(function (id) {
             if (parentsOf.get(id).size > 0) return;
             const sSet = spousesOf.get(id);
@@ -98,6 +122,7 @@ function computeExactGenerations(people, relationships, unionsList) {
         if (!changed) break;
     }
 
+    // נרמול כך שהדור המינימלי בכל העץ יהיה תמיד 1 (ללא הזזה אם המינימום כבר 1)
     let minFound = Infinity;
     allIds.forEach(function (id) {
         const gVal = gen.get(id);
@@ -106,7 +131,7 @@ function computeExactGenerations(people, relationships, unionsList) {
         }
     });
 
-    const shift = Number.isFinite(minFound) && minFound > 1 ? -(minFound - 1) : 0;
+    const shift = Number.isFinite(minFound) && minFound !== 1 ? (1 - minFound) : 0;
     const result = {};
     allIds.forEach(function (id) {
         const val = (gen.get(id) ?? 1) + shift;
