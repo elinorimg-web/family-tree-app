@@ -539,7 +539,6 @@ function orderRowStrictGenerations(rowPeople, relationships, unionsList, prevRow
         return formatFullName(a).localeCompare(formatFullName(b), 'he');
     });
 
-    // מצמידים כל בן זוג מיד לצד השני באותה שורה
     const visited = new Set();
     const ordered = [];
     items.forEach(function (p) {
@@ -646,7 +645,7 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
     let lines = '';
     const seenPairs = new Set();
 
-    // מצייר קו אדום רק עבור זוג נשוי שמופיע ב-unionsList, כשהם באותה שורה ובקרבה סבירה (ללא שרשראות של כל השורה)
+    // ציור קווים רק לזוגות אמיתיים מ-unionsList (גם אם אינם סמוכים בשורה)
     (unionsList || []).forEach(function (u) {
         if (!u) return;
         const u1 = String(u.partner_1_id ?? u.partner1_id ?? '').trim();
@@ -663,14 +662,27 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
         const right = b1.cx <= b2.cx ? b2 : b1;
         const gap = right.left - left.right;
         const sameRow = Math.abs(left.cy - right.cy) < 35;
-
-        if (!sameRow || gap < -4 || gap > 30) return;
-
         const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
-        const y = (left.cy + right.cy) / 2;
-        lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.2" data-base-opacity="0.9" ' +
-            'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
-            'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2.2"' + (isDiv ? ' stroke-dasharray="4,3"' : '') + ' style="opacity:0.9;" />';
+        const strokeColor = isDiv ? '#dc2626' : '#e11d48';
+        const dashAttr = isDiv ? ' stroke-dasharray="4,3"' : '';
+
+        if (sameRow && gap <= 36) {
+            const y = (left.cy + right.cy) / 2;
+            lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.2" data-base-opacity="0.9" ' +
+                'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
+                'stroke="' + strokeColor + '" stroke-width="2.2"' + dashAttr + ' style="opacity:0.9;" />';
+        } else if (sameRow) {
+            // זוג באותה שורה שיש ביניהם כרטיסים אחרים - עוקף מתחת לתחתית הכרטיסים
+            const routeY = Math.max(left.bottom, right.bottom) + 14;
+            lines += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2" data-base-opacity="0.85" ' +
+                'd="M ' + left.cx + ' ' + left.bottom + ' L ' + left.cx + ' ' + routeY + ' L ' + right.cx + ' ' + routeY + ' L ' + right.cx + ' ' + right.bottom + '" ' +
+                'fill="none" stroke="' + strokeColor + '" stroke-width="2"' + dashAttr + ' style="opacity:0.85;" />';
+        } else {
+            const midX = (left.right + right.left) / 2;
+            lines += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2" data-base-opacity="0.85" ' +
+                'd="M ' + left.right + ' ' + left.cy + ' L ' + midX + ' ' + left.cy + ' L ' + midX + ' ' + right.cy + ' L ' + right.left + ' ' + right.cy + '" ' +
+                'fill="none" stroke="' + strokeColor + '" stroke-width="2"' + dashAttr + ' style="opacity:0.85;" />';
+        }
     });
 
     const seenRels = new Set();
