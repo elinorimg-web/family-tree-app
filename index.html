@@ -1,297 +1,212 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
 <head>
-    <meta charset="UTF-8">
-    <title>מערכת אילנות יוחסין</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌳</text></svg>">
-    <link rel="stylesheet" href="style.css">
-    <style>
-        #contextMenu.popup-menu {
-            position: fixed !important;
-            background: #ffffff;
-            border: 1px solid #cbd5e1;
-            border-radius: 12px;
-            box-shadow: 0 14px 34px rgba(15, 23, 42, 0.24);
-            z-index: 9999;
-            min-width: 245px;
-            max-width: min(320px, calc(100vw - 24px));
-            max-height: calc(100vh - 24px);
-            overflow-y: auto;
-            padding: 4px 0;
-        }
-
-        #contextMenu.popup-menu #ctxHeader {
-            position: sticky;
-            top: 0;
-            z-index: 1;
-            background: #f8fafc !important;
-            padding: 9px 14px !important;
-            font-size: 13px !important;
-            font-weight: 700 !important;
-            color: #1e293b !important;
-            border-bottom: 1px solid #e2e8f0 !important;
-        }
-
-        #contextMenu.popup-menu .ctx-item {
-            padding: 9px 14px;
-            font-size: 14px;
-            line-height: 1.35;
-            cursor: pointer;
-            transition: filter 0.15s ease, transform 0.1s ease;
-        }
-
-        #contextMenu.popup-menu .ctx-item:hover {
-            filter: brightness(0.96);
-        }
-
-        .summary-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 8px;
-            font-size: 14px;
-        }
-
-        .summary-table th,
-        .summary-table td {
-            border: 1px solid #e2e8f0;
-            padding: 8px 10px;
-            text-align: right;
-        }
-
-        .summary-table th {
-            background: #f1f5f9;
-            color: #1e293b;
-            font-weight: 700;
-        }
-
-        .tree-access-link {
-            color: #1a56db;
-            font-weight: 700;
-            text-decoration: underline;
-            cursor: pointer;
-            background: none;
-            border: none;
-            padding: 0;
-            font-size: 14px;
-        }
-
-        .tree-access-link:hover {
-            color: #1e3a8a;
-        }
-
-        .surname-chips {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-top: 10px;
-        }
-
-        .surname-chip {
-            background: #eff6ff;
-            border: 1px solid #bfdbfe;
-            color: #1e3a8a;
-            padding: 5px 10px;
-            border-radius: 999px;
-            font-size: 13px;
-            font-weight: 600;
-        }
-
-        .tree-canvas.pan-ready {
-            cursor: grab;
-        }
-
-        .tree-canvas.pan-active,
-        .tree-canvas.pan-active * {
-            cursor: grabbing !important;
-            user-select: none !important;
-        }
-    </style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>בונה אילן יוחסין אינטראקטיבי</title>
+    <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-<div class="container">
-    <h1 class="no-print">🌳 ניהול אילנות יוחסין (ללא הגבלה)</h1>
-    <div class="box no-print">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <h2 style="margin: 0;">1. בחירה או יצירת אילן חדש</h2>
-            <button id="btnOpenSummaryModal" type="button" style="background: #0f766e;">📊 סיכום אילנות ושמות משפחה</button>
-        </div>
-        <div style="display: flex; gap: 10px; align-items: center; margin-top: 10px;">
-            <select id="treeSelect" style="flex: 1; font-weight: bold;">
-                <option value="">-- בחרי אילן קיים --</option>
-            </select>
-            <button id="btnDeleteTree" type="button" style="background: #dc2626; display: none;">🗑️ מחק אילן</button>
-        </div>
-        <hr>
-        <div class="grid">
-            <input type="email" id="userEmail" placeholder="האימייל שלך">
-            <input type="text" id="treeTitle" placeholder="שם האילן החדש">
-        </div>
-        <button id="btnCreateTree" type="button">+ צור אילן חדש</button>
-    </div>
+    <div class="container">
+        <header class="top-header no-print">
+            <h1>🌳 בונה אילן יוחסין אינטראקטיבי</h1>
+            <p class="subtitle">ניהול דורות, זוגיות וקשרים משפחתיים בתרשים אחד</p>
+        </header>
 
-    <div id="workspace" style="display:none;">
-        <div class="box no-print" id="personFormBox">
-            <h2 id="formTitle">2. הוספת אדם לאילן</h2>
-
-            <div id="existingPersonBox" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; padding:12px; border-radius:8px; margin-bottom:15px;">
-                <strong>🔗 אפשרות 1: בחרי אדם שכבר קיים באילן לחיבור מיידי:</strong><br>
-                <div style="display:flex; gap:10px; margin-top:6px;">
-                    <select id="existingPersonSelect" style="flex:1;"></select>
-                    <button id="btnLinkExisting" type="button" style="background:#0284c7;">חבר אדם קיים</button>
-                </div>
-                <div style="margin-top:8px; font-size:13px; color:#475569;"><strong>או אפשרות 2:</strong> מלאי את הפרטים למטה ליצירת אדם חדש:</div>
+        <section class="box no-print" id="treeSelectBox">
+            <h2>1. בחירה או יצירה של אילן יוחסין</h2>
+            <div class="controls-row">
+                <select id="treeSelect">
+                    <option value="">-- בחרי אילן קיים --</option>
+                </select>
+                <input type="email" id="userEmail" placeholder="אימייל (אופציונלי)" />
+                <input type="text" id="treeTitle" placeholder="שם אילן חדש..." />
+                <button id="btnCreateTree" type="button">+ צור אילן</button>
+                <button id="btnDeleteTree" type="button" style="display:none; background:#dc2626;">🗑️ מחק אילן</button>
             </div>
+        </section>
 
-            <div class="grid">
-                <div>
-                    <input type="text" id="firstName" placeholder="שם פרטי *" style="width:94%"><br>
-                    <input type="text" id="lastName" placeholder="שם משפחה" style="width:94%"><br>
-                    <input type="text" id="maidenName" placeholder="שם משפחה לפני נישואין (אופציונלי)" style="width:94%"><br>
-                    <select id="gender" style="width:98%">
-                        <option value="male">זכר</option>
-                        <option value="female">נקבה</option>
-                        <option value="unknown">לא ידוע</option>
-                    </select><br>
-                    <input type="text" id="occupation" placeholder="עיסוק עיקרי" style="width:94%"><br>
-                    <input type="text" id="birthApprox" placeholder="שנת/תאריך לידה" style="width:94%"><br>
-                    <input type="text" id="birthPlace" placeholder="מקום לידה" style="width:94%"><br>
-                </div>
-                <div>
-                    <label class="checkbox-row">
-                        <input type="checkbox" id="isDeceased">
-                        <span>נפטר/ה (ז״ל)</span>
-                    </label>
-                    <div id="deathFieldContainer" style="display:none; padding-right:15px; border-right:2px solid #cbd5e1;">
-                        <select id="deathType" style="width:96%">
-                            <option value="regular">פטירה רגילה (מסגרת שחורה)</option>
-                            <option value="holocaust">נספה בשואה הי״ד (מסגרת שחורה + צהובה)</option>
-                            <option value="idf">חלל צה״ל ז״ל (מסגרת שחורה + כחולה)</option>
-                            <option value="ww2_missing">יצא למלחמת העולם השנייה ולא חזר</option>
-                        </select><br>
-                        <input type="text" id="deathApprox" placeholder="שנת/תאריך פטירה (אופציונלי)" style="width:92%"><br>
-                        <input type="text" id="burialPlace" placeholder="מקום קבורה (אופציונלי)" style="width:92%"><br>
+        <main id="workspace" style="display:none;">
+            <section class="box no-print" id="personFormBox">
+                <h2 id="formTitle">2. הוספת אדם לאילן</h2>
+
+                <div id="quickRelationBox" class="quick-relation-box">
+                    <strong>👥 חיבור לקרוב/ת משפחה קיים באילן (אופציונלי):</strong>
+                    <div class="quick-relation-row">
+                        <select id="quickRelationType">
+                            <option value="">-- ללא קשר (דמות עצמאית) --</option>
+                            <option value="father">👨 אבא של</option>
+                            <option value="mother">👩 אמא של</option>
+                            <option value="spouse_married">💍 בן/בת זוג (נשואים) של</option>
+                            <option value="spouse_divorced">💔 גרוש/ה של</option>
+                            <option value="brother">👦 אח של</option>
+                            <option value="sister">👧 אחות של</option>
+                            <option value="son">👶 בן של</option>
+                            <option value="daughter">👧 בת של</option>
+                            <option value="child">👶 צאצא של</option>
+                        </select>
+                        <select id="quickRelationTargetSelect">
+                            <option value="">-- בחרי דמות קיימת באילן --</option>
+                        </select>
                     </div>
-                    <input type="url" id="link1" placeholder="קישור 1 (ויקיפדיה / יזכור / יד ושם)" style="width:94%"><br>
-                    <input type="url" id="link2" placeholder="קישור 2 נוסף" style="width:94%"><br>
-                    <textarea id="personNotes" rows="4" placeholder="סיפור חיים, הערות היסטוריות, יחידה צבאית וכו׳ (אופציונלי)" style="width:94%; resize:vertical;"></textarea><br>
                 </div>
-            </div>
-            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px;">
-                <button id="btnAddPerson" type="button">+ הוסף אדם לאילן</button>
-                <button id="btnDeleteEditingPerson" type="button" style="background: #dc2626; display: none;" onclick="if (typeof window.editingPersonId !== 'undefined' && window.editingPersonId && typeof deletePerson === 'function') deletePerson(window.editingPersonId);">🗑️ מחק רשומה</button>
-                <button id="btnCancelEdit" type="button" style="background: #64748b; display: none;">ביטול</button>
-            </div>
-        </div>
 
-        <div class="box">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-                <h2 id="printTreeTitle" style="margin:0;">🖼️ תרשים אילן היוחסין</h2>
-                <div class="no-print" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                    <button type="button" onclick="if (typeof addExtraGenerationRow === 'function') addExtraGenerationRow();" style="background:#4f46e5;">+ הוסף שורת דור</button>
-                    <button type="button" id="btnResetFocus" onclick="if (typeof resetBranchFocus === 'function') resetBranchFocus();" style="background:#d97706; display:none;">🌐 הצג את כל האילן</button>
-                    <button type="button" onclick="window.print()" style="background:#0f766e;">🖨️ הדפס / שמור כ-PDF</button>
+                <div id="existingPersonBox" class="existing-person-box" style="display:none;">
+                    <strong>🔗 אפשרות 1: בחרי אדם שכבר קיים באילן לחיבור מיידי:</strong>
+                    <div class="controls-row" style="margin-top:6px;">
+                        <select id="existingPersonSelect" style="flex:1;"></select>
+                        <button id="btnLinkExisting" type="button" style="background:#0284c7;">חבר אדם קיים</button>
+                    </div>
+                    <div style="margin-top:8px; font-size:13px; color:#475569;">
+                        <strong>או אפשרות 2:</strong> מלאי את הפרטים למטה ליצירת אדם חדש:
+                    </div>
                 </div>
-            </div>
 
-            <div class="tree-search-bar no-print">
-                <div class="tree-search-input-wrap">
-                    <input
-                        type="text"
-                        id="treeSearchInput"
-                        placeholder="חיפוש לפי שם פרטי, שם משפחה או שם נעורים..."
-                        autocomplete="off"
-                    >
-                    <button
-                        type="button"
-                        id="treeSearchClearBtn"
-                        class="tree-search-clear-btn"
-                        style="display:none;"
-                        title="נקה חיפוש"
-                    >✕</button>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="firstName">שם פרטי *</label>
+                        <input type="text" id="firstName" placeholder="שם פרטי" />
+                    </div>
+                    <div class="field">
+                        <label for="lastName">שם משפחה</label>
+                        <input type="text" id="lastName" placeholder="שם משפחה" />
+                    </div>
+                    <div class="field">
+                        <label for="maidenName">שם נעורים / קודם</label>
+                        <input type="text" id="maidenName" placeholder="שם נעורים" />
+                    </div>
+                    <div class="field">
+                        <label for="gender">מגדר</label>
+                        <select id="gender">
+                            <option value="male">זכר</option>
+                            <option value="female">נקבה</option>
+                            <option value="unknown">לא צוין</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="occupation">עיסוק</label>
+                        <input type="text" id="occupation" placeholder="עיסוק" />
+                    </div>
+                    <div class="field">
+                        <label for="birthApprox">תאריך לידה משוער</label>
+                        <input type="text" id="birthApprox" placeholder="למשל: 1955 או 1955-03" />
+                    </div>
+                    <div class="field">
+                        <label for="birthPlace">מקום לידה</label>
+                        <input type="text" id="birthPlace" placeholder="עיר / מדינה" />
+                    </div>
+                    <div class="field checkbox-field">
+                        <label>
+                            <input type="checkbox" id="isDeceased" />
+                            נפטר / אינו בחיים
+                        </label>
+                    </div>
                 </div>
-                <div id="treeSearchResults" class="search-dropdown" role="listbox"></div>
-            </div>
 
-            <div style="font-size:12px; color:#64748b; margin-bottom:8px;" class="no-print">💡 טיפ: לחצה לחיצה ארוכה על קליק שמאלי וגררי להזזת האילן, לחיצה רגילה על אדם להצגת פרטיו ולעריכה, או קליק ימני להזזת דור והוספת קרובים.</div>
-
-            <div class="tree-stage">
-                <div id="floatingGenBadge" class="floating-gen-badge no-print" aria-live="polite">דור —</div>
-                <div class="tree-canvas pan-ready">
-                    <div id="treeDiagram" class="tree"></div>
+                <div id="deathFieldContainer" style="display:none;" class="form-grid">
+                    <div class="field">
+                        <label for="deathType">סוג פטירה</label>
+                        <select id="deathType">
+                            <option value="regular">רגיל</option>
+                            <option value="war">חלל מערכות ישראל</option>
+                            <option value="terror">נפגע פעולות איבה</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="deathApprox">תאריך פטירה משוער</label>
+                        <input type="text" id="deathApprox" placeholder="שנה או תאריך" />
+                    </div>
+                    <div class="field">
+                        <label for="burialPlace">מקום קבורה</label>
+                        <input type="text" id="burialPlace" placeholder="בית עלמין / יישוב" />
+                    </div>
                 </div>
+
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="link1">קישור 1 (אופציונלי)</label>
+                        <input type="text" id="link1" placeholder="https://..." />
+                    </div>
+                    <div class="field">
+                        <label for="link2">קישור 2 (אופציונלי)</label>
+                        <input type="text" id="link2" placeholder="https://..." />
+                    </div>
+                    <div class="field" style="grid-column: 1 / -1;">
+                        <label for="personNotes">הערות</label>
+                        <textarea id="personNotes" rows="2" placeholder="הערות נוספות..."></textarea>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button id="btnAddPerson" type="button">+ הוסף אדם לאילן</button>
+                    <button id="btnCancelEdit" type="button" style="display:none; background:#64748b;">ביטול</button>
+                    <button id="btnDeleteEditingPerson" type="button" style="display:none; background:#dc2626;">🗑️ מחק דמות</button>
+                </div>
+            </section>
+
+            <section class="box" id="diagramSection">
+                <div class="diagram-toolbar no-print">
+                    <h2 id="printTreeTitle">🖼️ תרשים אילן היוחסין</h2>
+                    <div class="search-wrapper">
+                        <input type="text" id="treeSearchInput" placeholder="חיפוש שם באילן או בכל האילנות..." autocomplete="off" />
+                        <button type="button" id="treeSearchClearBtn" style="display:none;">✕</button>
+                        <div id="treeSearchResults" class="search-dropdown"></div>
+                    </div>
+                    <div class="toolbar-buttons">
+                        <button type="button" id="btnResetFocus" onclick="resetBranchFocus()" style="display:none; background:#0f766e;">הצג את כל האילן</button>
+                        <button type="button" onclick="addExtraGenerationRow()">+ הוסף שורת דור</button>
+                        <button type="button" onclick="window.print()">🖨️ הדפס תרשים</button>
+                    </div>
+                </div>
+
+                <div class="tree-canvas">
+                    <div id="treeDiagram"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div id="contextMenu" class="popup-menu" style="display:none;">
+        <button type="button" onclick="startRelativeAdd('father')">👨 הוסף אבא</button>
+        <button type="button" onclick="startRelativeAdd('mother')">👩 הוסף אמא</button>
+        <button type="button" onclick="startRelativeAdd('spouse_married')">💍 הוסף בן/בת זוג (נשואים)</button>
+        <button type="button" onclick="startRelativeAdd('spouse_divorced')">💔 הוסף גרוש/ה</button>
+        <button type="button" onclick="startRelativeAdd('brother')">👦 הוסף אח</button>
+        <button type="button" onclick="startRelativeAdd('sister')">👧 הוסף אחות</button>
+        <button type="button" onclick="startRelativeAdd('son')">👶 הוסף בן</button>
+        <button type="button" onclick="startRelativeAdd('daughter')">👧 הוסף בת</button>
+        <button type="button" onclick="startRelativeAdd('child')">👶 הוסף צאצא</button>
+        <hr />
+        <button type="button" onclick="focusOnBranch()">🔍 התמקד בענף זה</button>
+        <button type="button" onclick="movePersonGeneration(-1)">⬆️ העלה דור</button>
+        <button type="button" onclick="movePersonGeneration(1)">⬇️ הורד דור</button>
+        <button type="button" onclick="movePersonGeneration(0)">↺ אפס דור ידני</button>
+        <button type="button" onclick="openDisconnectModal()">✂️ נתק קשרים</button>
+        <button type="button" onclick="if (typeof contextTargetPersonId !== 'undefined' && contextTargetPersonId) startEditPerson(contextTargetPersonId)">✏️ ערוך פרטים</button>
+    </div>
+
+    <div id="disconnectModal" class="modal-backdrop" style="display:none;">
+        <div class="modal-card">
+            <h3 id="discTitle">✂️ ניתוק קשרים</h3>
+            <div id="discList"></div>
+            <div style="margin-top:14px; text-align:left;">
+                <button type="button" onclick="document.getElementById('disconnectModal').style.display='none'">סגור</button>
             </div>
         </div>
     </div>
-</div>
 
-<div id="contextMenu" class="no-print popup-menu" style="display:none;">
-    <div id="ctxHeader">פעולות</div>
-    <div class="ctx-item" style="background:#eff6ff; color:#1d4ed8; font-weight:bold;" onclick="movePersonGeneration(1)">⬇️ הורד דור אחד למטה</div>
-    <div class="ctx-item" style="background:#eff6ff; color:#1d4ed8; font-weight:bold;" onclick="movePersonGeneration(-1)">⬆️ העלה דור אחד למעלה</div>
-    <div class="ctx-item" style="font-size:12px; color:#64748b;" onclick="movePersonGeneration(0)">🔄 אפס מיקום דור אוטומטי</div>
-    <div class="ctx-item" style="background:#fffbeb; color:#b45309; font-weight:bold;" onclick="if (typeof focusOnBranch === 'function') focusOnBranch();">🔍 התמקד בענף של אדם זה</div>
-    <div class="ctx-item" onclick="startRelativeAdd('spouse_married')">💍 הוסף/חבר בן/בת זוג (נשואים)</div>
-    <div class="ctx-item" onclick="startRelativeAdd('spouse_divorced')">💔 הוסף/חבר גרוש/ה (קו מקווקו)</div>
-    <div class="ctx-item" onclick="startRelativeAdd('father')">👨 הוסף/חבר אבא</div>
-    <div class="ctx-item" onclick="startRelativeAdd('mother')">👩 הוספת/חבר אמא</div>
-    <div class="ctx-item" onclick="startRelativeAdd('brother')">👦 הוסף/חבר אח</div>
-    <div class="ctx-item" onclick="startRelativeAdd('sister')">👧 הוספת/חבר אחות</div>
-    <div class="ctx-item" onclick="startRelativeAdd('son')">👶 הוסף/חבר בן</div>
-    <div class="ctx-item" onclick="startRelativeAdd('daughter')">👧 הוספת/חבר בת</div>
-    <div class="ctx-item" onclick="startRelativeAdd('child')">👶 הוסף/חבר צאצא (מין לא ידוע)</div>
-    <div class="ctx-item" style="color:#dc2626; background:#fef2f2;" onclick="openDisconnectModal()">✂️ נתק קשרים (זוגיות / הורים)</div>
-</div>
-
-<div id="treesSummaryModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
-    <div class="modal-box" style="max-width: 720px; width: 92%;">
-        <h3 style="margin-top:0; color:#0f766e;">📊 סיכום אילנות ורשימת שמות משפחה</h3>
-
-        <div id="treesSummaryStats" style="font-size:14px; font-weight:700; color:#1e293b; margin-bottom:10px;"></div>
-        <div id="treesCountContainer" style="max-height: 220px; overflow-y: auto; margin-bottom: 18px;"></div>
-
-        <hr style="border:0; border-top:1px solid #e2e8f0; margin: 14px 0;">
-
-        <h4 style="margin: 0 0 6px 0; color:#1e293b;">🏷️ רשימת שמות משפחה שהוקמו באילנות (ללא סימני שאלה ?)</h4>
-        <div style="display:flex; gap:8px; margin-bottom:10px;">
-            <input type="text" id="customSurnameInput" placeholder="הוספת שם משפחה נוסף לרשימה (ללא ?)" style="flex:1;">
-            <button id="btnAddCustomSurname" type="button" style="background:#1a56db;">+ הוסף לרשימה</button>
-        </div>
-        <div id="surnamesListContainer" class="surname-chips"></div>
-
-        <div style="display:flex; justify-content:flex-end; margin-top:16px;">
-            <button type="button" onclick="document.getElementById('treesSummaryModal').style.display='none'" style="background:#64748b;">סגור</button>
+    <div id="bioModal" class="modal-backdrop" style="display:none;">
+        <div class="modal-card">
+            <div id="bioContent"></div>
+            <div style="margin-top:14px; text-align:left;">
+                <button type="button" onclick="document.getElementById('bioModal').style.display='none'">סגור</button>
+            </div>
         </div>
     </div>
-</div>
 
-<div id="bioModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
-    <div class="modal-box">
-        <h3 id="bioTitle" style="margin-top:0; color:#1a56db;"></h3>
-        <div id="bioContent" style="white-space:pre-wrap; line-height:1.6; color:#1e293b; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;"></div>
-        <div id="bioActions" style="display:flex; gap:10px; justify-content:flex-end; margin-top:15px;">
-            <button type="button" id="btnEditFromBio" style="background:#059669;">✏️ ערוך פרטים</button>
-            <button type="button" onclick="document.getElementById('bioModal').style.display='none'" style="background:#64748b;">סגור</button>
-        </div>
-    </div>
-</div>
-
-<div id="disconnectModal" class="modal-backdrop no-print" onclick="if(event.target===this) this.style.display='none'">
-    <div class="modal-box">
-        <h3 id="discTitle" style="margin-top:0; color:#dc2626;">✂️ ניתוק קשרים</h3>
-        <div id="discList"></div>
-        <div style="display:flex; justify-content:flex-end; margin-top:15px;">
-            <button type="button" onclick="document.getElementById('disconnectModal').style.display='none'" style="background:#64748b;">סגור</button>
-        </div>
-    </div>
-</div>
-
-<script src="svg_lines.js"></script>
-<script src="ui.js"></script>
-<script src="modal.js"></script>
-<script src="relations.js"></script>
-<script src="gen_actions.js"></script>
-<script src="app.js"></script>
-<script src="context-menu.js"></script>
-<script src="relation-search.js"></script>
+    <script src="ui.js"></script>
+    <script src="relations.js"></script>
+    <script src="gen_actions.js"></script>
+    <script src="app.js"></script>
 </body>
 </html>
