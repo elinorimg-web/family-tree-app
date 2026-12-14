@@ -8,6 +8,7 @@ let contextTargetPersonId = null;
 window.activeSearchHighlightPersonId = null;
 window.editingPersonId = null;
 let isSavingPerson = false;
+let isConnectingTwoExisting = false;
 
 function normalizeId(val) {
     if (val === undefined || val === null) return '';
@@ -364,46 +365,60 @@ async function deleteCurrentTree() {
     }
 }
 
+function getSortedPeopleEntries() {
+    return Object.values(currentPeopleMap || {})
+        .filter(function (p) { return p && normalizeId(p.person_id ?? p.id); })
+        .sort(function (a, b) {
+            const nameA = typeof formatFullName === 'function'
+                ? formatFullName(a)
+                : ([a.first_name, a.last_name].filter(Boolean).join(' ').trim() || String(a.person_id ?? a.id));
+            const nameB = typeof formatFullName === 'function'
+                ? formatFullName(b)
+                : ([b.first_name, b.last_name].filter(Boolean).join(' ').trim() || String(b.person_id ?? b.id));
+            return String(nameA).localeCompare(String(nameB), 'he');
+        });
+}
+
+function fillSelectWithPeople(selectEl, placeholderText, preferredValue) {
+    if (!selectEl) return;
+    const prevVal = preferredValue !== undefined ? normalizeId(preferredValue) : normalizeId(selectEl.value);
+    selectEl.innerHTML = '<option value="">' + placeholderText + '</option>';
+
+    const entries = getSortedPeopleEntries();
+    entries.forEach(function (p) {
+        const pid = normalizeId(p.person_id ?? p.id);
+        const label = typeof formatFullName === 'function'
+            ? formatFullName(p)
+            : ([p.first_name, p.last_name].filter(Boolean).join(' ').trim() || ('רשומה #' + pid));
+        const opt = document.createElement('option');
+        opt.value = pid;
+        opt.textContent = label + ' (#' + pid + ')';
+        selectEl.appendChild(opt);
+    });
+
+    if (prevVal && currentPeopleMap && currentPeopleMap[prevVal]) {
+        selectEl.value = prevVal;
+    }
+}
+
 function populateQuickRelationSelectors(selectedRelType, selectedTargetId) {
     const typeSelect = document.getElementById('quickRelationType');
     const targetSelect = document.getElementById('quickRelationTargetSelect');
     const quickBox = document.getElementById('quickRelationBox');
+    const directSourceSelect = document.getElementById('directLinkSourceSelect');
+    const directTargetSelect = document.getElementById('directLinkTargetSelect');
+    const directBox = document.getElementById('directLinkBetweenExistingBox');
 
     if (quickBox) {
         quickBox.style.display = window.editingPersonId ? 'none' : 'block';
     }
-
-    if (targetSelect) {
-        const prevVal = selectedTargetId !== undefined ? normalizeId(selectedTargetId) : normalizeId(targetSelect.value);
-        targetSelect.innerHTML = '<option value="">-- בחרי דמות קיימת באילן --</option>';
-
-        const peopleList = Object.values(currentPeopleMap || {})
-            .filter(function (p) { return p && normalizeId(p.person_id ?? p.id); })
-            .sort(function (a, b) {
-                const nameA = typeof formatFullName === 'function'
-                    ? formatFullName(a)
-                    : ([a.first_name, a.last_name].filter(Boolean).join(' ').trim() || String(a.person_id ?? a.id));
-                const nameB = typeof formatFullName === 'function'
-                    ? formatFullName(b)
-                    : ([b.first_name, b.last_name].filter(Boolean).join(' ').trim() || String(b.person_id ?? b.id));
-                return String(nameA).localeCompare(String(nameB), 'he');
-            });
-
-        peopleList.forEach(function (p) {
-            const pid = normalizeId(p.person_id ?? p.id);
-            const label = typeof formatFullName === 'function'
-                ? formatFullName(p)
-                : ([p.first_name, p.last_name].filter(Boolean).join(' ').trim() || ('רשומה #' + pid));
-            const opt = document.createElement('option');
-            opt.value = pid;
-            opt.textContent = label + ' (#' + pid + ')';
-            targetSelect.appendChild(opt);
-        });
-
-        if (prevVal && currentPeopleMap && currentPeopleMap[prevVal]) {
-            targetSelect.value = prevVal;
-        }
+    if (directBox) {
+        directBox.style.display = window.editingPersonId ? 'none' : 'block';
     }
+
+    fillSelectWithPeople(targetSelect, '-- בחרי דמות קיימת באילן --', selectedTargetId);
+    fillSelectWithPeople(directSourceSelect, '-- דמות ראשונה --');
+    fillSelectWithPeople(directTargetSelect, '-- דמות שנייה --');
 
     if (typeSelect && selectedRelType !== undefined) {
         typeSelect.value = String(selectedRelType || '').trim();
@@ -496,6 +511,13 @@ function resetPersonForm() {
     const quickTargetEl = document.getElementById('quickRelationTargetSelect');
     if (quickTargetEl) quickTargetEl.value = '';
 
+    const directSourceEl = document.getElementById('directLinkSourceSelect');
+    if (directSourceEl) directSourceEl.value = '';
+    const directRelEl = document.getElementById('directLinkRelationType');
+    if (directRelEl) directRelEl.value = '';
+    const directTargetEl = document.getElementById('directLinkTargetSelect');
+    if (directTargetEl) directTargetEl.value = '';
+
     const formTitle = document.getElementById('formTitle');
     if (formTitle) formTitle.textContent = '2. הוספת אדם לאילן';
 
@@ -528,6 +550,9 @@ function startEditPerson(personId) {
 
     const quickBox = document.getElementById('quickRelationBox');
     if (quickBox) quickBox.style.display = 'none';
+
+    const directBox = document.getElementById('directLinkBetweenExistingBox');
+    if (directBox) directBox.style.display = 'none';
 
     if (typeof hideSiblingParentSelectorUI === 'function') {
         hideSiblingParentSelectorUI();
@@ -626,9 +651,17 @@ async function postFirstAvailableEndpoint(endpoints, payloads) {
     throw lastErr || new Error('לא נמצאה נקודת קצה תקינה לשמירת קשר');
 }
 
+/**
+ * יצירת קשר בין targetPersonId (דמות היעד באילן) לבין relativePersonId (הדמות הקרובה/החדשה):
+ * - father / mother: relativePersonId הוא ההורה של targetPersonId
+ * - son / daughter / child: targetPersonId הוא ההורה של relativePersonId
+ * - spouse_married / spouse_divorced: זוגיות בין targetPersonId ל-relativePersonId
+ * - brother / sister: מחבר את relativePersonId להורים של targetPersonId, או אם אין ל-targetPersonId הורים,
+ *   מסנכרן אחים קיימים של targetPersonId או מקשר לאותו הורה אם קיים.
+ */
 async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
     const rType = String(relType || '').trim();
-    const targetId = resolveContextPersonId(targetPersonId);
+    const targetId = normalizeId(targetPersonId);
     const relId = normalizeId(relativePersonId);
 
     if (!currentTreeId || !rType || !targetId || !relId || targetId === relId) {
@@ -723,9 +756,76 @@ async function applyRelationBetween(relType, targetPersonId, relativePersonId) {
             }
             return true;
         }
+
+        // אם ל-targetId אין הורה רשום, ננסה ליצור קשר גם עם דור/הורה משותף אם קיים או לקשר דרך הורה חדש רק אם נדרש
+        return false;
     }
 
     return false;
+}
+
+/**
+ * חיבור ישיר בין שתי דמויות קיימות באילן:
+ * sourceId = הדמות הראשונה שנבחרה
+ * relType = סוג הקירבה של דמות א' אל דמות ב' (targetId)
+ * targetId = הדמות השנייה שנבחרה
+ */
+async function connectTwoExistingPeople() {
+    if (isConnectingTwoExisting) return;
+
+    if (!currentTreeId) {
+        alert('נא לבחור או ליצור אילן קודם');
+        return;
+    }
+
+    const sourceId = normalizeId(document.getElementById('directLinkSourceSelect')?.value || '');
+    const relType = String(document.getElementById('directLinkRelationType')?.value || '').trim();
+    const targetId = normalizeId(document.getElementById('directLinkTargetSelect')?.value || '');
+
+    if (!sourceId || !relType || !targetId) {
+        alert('נא לבחור דמות ראשונה, סוג קירבה ודמות שנייה');
+        return;
+    }
+
+    if (sourceId === targetId) {
+        alert('לא ניתן לחבר דמות לעצמה');
+        return;
+    }
+
+    isConnectingTwoExisting = true;
+    const btn = document.getElementById('btnConnectTwoExisting');
+    if (btn) btn.disabled = true;
+
+    try {
+        let connected = false;
+
+        if (relType === 'father' || relType === 'mother' || relType === 'spouse_married' || relType === 'spouse_divorced' || relType === 'brother' || relType === 'sister') {
+            // כאן sourceId הוא הקרוב (אבא/אמא/בן זוג/אח/אחות) ו-targetId הוא היעד
+            connected = await applyRelationBetween(relType, targetId, sourceId);
+        } else if (relType === 'son' || relType === 'daughter' || relType === 'child') {
+            // כאן sourceId הוא הילד/ה של targetId (ההורה)
+            connected = await applyRelationBetween('child', targetId, sourceId);
+        }
+
+        if (!connected) {
+            alert('לא ניתן היה ליצור את הקשר (למשל אם נבחר אח/אחות ואין להורה/יעד הורה משותף באילן).');
+            return;
+        }
+
+        const relEl = document.getElementById('directLinkRelationType');
+        if (relEl) relEl.value = '';
+
+        await loadTreeData();
+        if (typeof focusOnPersonCard === 'function') {
+            focusOnPersonCard(sourceId);
+        }
+    } catch (err) {
+        console.error('[connectTwoExistingPeople] error:', err);
+        alert('שגיאה בחיבור שתי הדמויות: ' + (err && err.message ? err.message : 'שגיאה לא ידועה'));
+    } finally {
+        isConnectingTwoExisting = false;
+        if (btn) btn.disabled = false;
+    }
 }
 
 function getCurrentPendingRelation() {
@@ -1013,6 +1113,15 @@ function bindAppEvents() {
         quickTypeEl.dataset.bound = 'true';
         quickTypeEl.addEventListener('change', function () {
             applyGenderFromRelationType(this.value);
+        });
+    }
+
+    const connectTwoBtn = document.getElementById('btnConnectTwoExisting');
+    if (connectTwoBtn && connectTwoBtn.dataset.bound !== 'true') {
+        connectTwoBtn.dataset.bound = 'true';
+        connectTwoBtn.addEventListener('click', async function (e) {
+            e.preventDefault();
+            await connectTwoExistingPeople();
         });
     }
 
