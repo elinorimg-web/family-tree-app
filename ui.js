@@ -59,14 +59,14 @@ function highlightConnections(personId) {
     document.querySelectorAll('.tree-edge').forEach(function (el) {
         const linked = (el.dataset.nodes || '').split(',').map(function (s) { return s.trim(); });
         const isLinked = linked.includes(pidStr);
-        el.style.opacity = isLinked ? '1' : '0.14';
-        if (isLinked) el.setAttribute('stroke-width', '3.5');
+        el.style.opacity = isLinked ? '1' : '0.15';
+        if (isLinked) el.setAttribute('stroke-width', '3.2');
     });
 }
 
 function clearHighlights() {
     document.querySelectorAll('.tree-edge').forEach(function (el) {
-        el.style.opacity = '0.9';
+        el.style.opacity = '0.85';
         el.setAttribute('stroke-width', el.getAttribute('data-base-width') || '2');
     });
 }
@@ -364,13 +364,13 @@ function renderPersonCardHtml(p, genNum) {
     if (p.is_living === false && p.death_date_approx) dates.push('נפ׳ ' + escapeSearchHtml(p.death_date_approx));
 
     return '<div class="node-card" data-person-id="' + escapeSearchHtml(pid) + '" ' +
-        'style="position:relative; flex:0 0 auto; min-width:170px; max-width:225px; padding:10px 12px; border-radius:10px; border:1.5px solid ' + palette.border + '; background:' + palette.bg + '; box-sizing:border-box; text-align:center; cursor:pointer;" ' +
+        'style="position:relative; flex:0 0 195px; width:195px; min-width:195px; max-width:195px; padding:10px 10px; border-radius:10px; border:1.5px solid ' + palette.border + '; background:' + palette.bg + '; box-sizing:border-box; text-align:center; cursor:pointer; overflow-wrap:break-word; word-break:normal;" ' +
         'oncontextmenu="event.preventDefault(); if (typeof setContextTargetPersonId === \'function\') setContextTargetPersonId(\'' + escapeSearchHtml(pid) + '\'); const m = document.getElementById(\'contextMenu\'); if (m) { m.style.display = \'block\'; m.style.left = event.pageX + \'px\'; m.style.top = event.pageY + \'px\'; }" ' +
         'onmouseenter="highlightConnections(\'' + escapeSearchHtml(pid) + '\')" ' +
         'onmouseleave="clearHighlights()">' +
-        '<div class="node-gen-tag" style="position:static; display:inline-block; margin-bottom:4px; font-size:10px; font-weight:700; color:#475569; background:rgba(255,255,255,0.75); padding:1px 7px; border-radius:999px;">דור ' + genNum + '</div>' +
-        '<div class="node-name" style="font-weight:700; font-size:13.5px; line-height:1.35; color:#0f172a;">' + fullName + '</div>' +
-        (dates.length ? '<div class="node-dates" style="font-size:11px; color:#334155; margin-top:3px;">' + dates.join(' · ') + '</div>' : '') +
+        '<div class="node-name" style="font-weight:700; font-size:13.5px; line-height:1.35; color:#0f172a; margin-bottom:4px;">' + fullName + '</div>' +
+        '<div class="node-gen-tag" style="display:inline-block; font-size:10px; font-weight:700; color:#475569; background:rgba(255,255,255,0.8); padding:1px 7px; border-radius:999px;">דור ' + genNum + '</div>' +
+        (dates.length ? '<div class="node-dates" style="font-size:11px; color:#334155; margin-top:4px;">' + dates.join(' · ') + '</div>' : '') +
         (p.occupation ? '<div class="node-occ" style="font-size:11px; color:#475569; margin-top:2px;">' + escapeSearchHtml(p.occupation) + '</div>' : '') +
         '</div>';
 }
@@ -409,9 +409,16 @@ function drawExactTree(peopleMap, relationships, unionsList) {
         const rowPeople = (rowsByGen.get(g) || []).sort(function (a, b) {
             return formatFullName(a).localeCompare(formatFullName(b), 'he');
         });
-        rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:flex-start; gap:16px; margin-bottom:32px; width:max-content; min-width:100%;">' +
+        if (rowPeople.length === 0 && g > maxGen) {
+            rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:center; gap:16px; margin-bottom:28px; min-height:64px; width:max-content; min-width:100%;">' +
+                '<div class="gen-label" style="flex:0 0 76px; font-weight:700; color:#334155; background:#e2e8f0; padding:6px 10px; border-radius:8px; text-align:center;">דור ' + g + '</div></div>';
+            continue;
+        }
+        if (rowPeople.length === 0) continue;
+
+        rowsHtml += '<div class="gen-row" data-gen="' + g + '" style="display:flex; align-items:flex-start; gap:16px; margin-bottom:44px; width:max-content; min-width:100%;">' +
             '<div class="gen-label" style="flex:0 0 76px; font-weight:700; color:#334155; background:#e2e8f0; padding:6px 10px; border-radius:8px; text-align:center; position:sticky; right:0; z-index:3;">דור ' + g + '</div>' +
-            '<div class="gen-nodes" style="display:flex; flex-wrap:nowrap; align-items:flex-start; gap:16px;">' +
+            '<div class="gen-nodes" style="display:flex; flex-wrap:nowrap; align-items:flex-start; gap:20px;">' +
             rowPeople.map(function (p) { return renderPersonCardHtml(p, g); }).join('') +
             '</div></div>';
     }
@@ -421,8 +428,9 @@ function drawExactTree(peopleMap, relationships, unionsList) {
     });
 
     return '<div class="tree-wrapper" style="position:relative; display:inline-block; min-width:100%; padding:16px;">' +
-        '<svg class="tree-edges-svg" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1;"></svg>' +
-        '<div class="tree-generations" style="position:relative; z-index:2;">' + rowsHtml + '</div></div>';
+        '<div class="tree-generations" style="position:relative; z-index:2;">' + rowsHtml + '</div>' +
+        '<svg class="tree-edges-svg" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3;"></svg>' +
+        '</div>';
 }
 
 function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
@@ -447,6 +455,28 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
     });
 
     let lines = '';
+    const seenPairs = new Set();
+
+    (unionsList || []).forEach(function (u) {
+        if (!u) return;
+        const u1 = String(u.partner_1_id ?? '').trim();
+        const u2 = String(u.partner_2_id ?? '').trim();
+        if (!peopleMap[u1] || !peopleMap[u2] || u1 === u2) return;
+        const key = [u1, u2].sort().join('--');
+        if (seenPairs.has(key)) return;
+        seenPairs.add(key);
+
+        const b1 = boxes.get(u1), b2 = boxes.get(u2);
+        if (!b1 || !b2) return;
+        const left = b1.cx <= b2.cx ? b1 : b2;
+        const right = b1.cx <= b2.cx ? b2 : b1;
+        const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
+        const y = Math.min(left.cy, right.cy);
+        lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2" ' +
+            'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
+            'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2"' + (isDiv ? ' stroke-dasharray="6,4"' : '') + ' style="opacity:0.85;" />';
+    });
+
     (relationships || []).forEach(function (rel) {
         if (!rel) return;
         const pId = String(rel.parent_id ?? '').trim();
@@ -455,25 +485,9 @@ function drawTreeConnectorLines(peopleMap, relationships, unionsList) {
         const pBox = boxes.get(pId), cBox = boxes.get(cId);
         if (!pBox || !cBox) return;
         const midY = (pBox.bottom + cBox.top) / 2;
-        lines += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(pId + ',' + cId) + '" data-base-width="2" ' +
+        lines += '<path class="tree-edge" data-nodes="' + escapeSearchHtml(pId + ',' + cId) + '" data-base-width="1.8" ' +
             'd="M ' + pBox.cx + ' ' + pBox.bottom + ' L ' + pBox.cx + ' ' + midY + ' L ' + cBox.cx + ' ' + midY + ' L ' + cBox.cx + ' ' + cBox.top + '" ' +
-            'fill="none" stroke="#64748b" stroke-width="2" style="opacity:0.9;" />';
-    });
-
-    (unionsList || []).forEach(function (u) {
-        if (!u) return;
-        const u1 = String(u.partner_1_id ?? '').trim();
-        const u2 = String(u.partner_2_id ?? '').trim();
-        if (!peopleMap[u1] || !peopleMap[u2]) return;
-        const b1 = boxes.get(u1), b2 = boxes.get(u2);
-        if (!b1 || !b2) return;
-        const left = b1.cx <= b2.cx ? b1 : b2;
-        const right = b1.cx <= b2.cx ? b2 : b1;
-        const isDiv = String(u.union_status || u.status || '').toLowerCase().includes('divorc');
-        const y = (left.cy + right.cy) / 2;
-        lines += '<line class="tree-edge" data-nodes="' + escapeSearchHtml(u1 + ',' + u2) + '" data-base-width="2.2" ' +
-            'x1="' + left.right + '" y1="' + y + '" x2="' + right.left + '" y2="' + y + '" ' +
-            'stroke="' + (isDiv ? '#dc2626' : '#e11d48') + '" stroke-width="2.2"' + (isDiv ? ' stroke-dasharray="6,4"' : '') + ' style="opacity:0.9;" />';
+            'fill="none" stroke="#64748b" stroke-width="1.8" style="opacity:0.75;" />';
     });
 
     svg.innerHTML = lines;
